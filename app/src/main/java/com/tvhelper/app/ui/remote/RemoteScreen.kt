@@ -868,8 +868,8 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
     // 否则 lambda 重启会导致 UP 丢失、电视端手指一直按着。
     val enabledNow by rememberUpdatedState(enabled)
 
-    fun tvX(x: Float) = (x / boxSize.x.coerceAtLeast(1f)) * VIRTUAL_W
-    fun tvY(y: Float) = (y / boxSize.y.coerceAtLeast(1f)) * VIRTUAL_H
+    fun tvX(x: Float) = ((x / boxSize.x.coerceAtLeast(1f)) * VIRTUAL_W).coerceIn(0f, VIRTUAL_W)
+    fun tvY(y: Float) = ((y / boxSize.y.coerceAtLeast(1f)) * VIRTUAL_H).coerceIn(0f, VIRTUAL_H)
 
     Box(
         modifier = Modifier

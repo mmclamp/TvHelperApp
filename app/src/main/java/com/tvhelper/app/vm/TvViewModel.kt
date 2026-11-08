@@ -393,6 +393,10 @@ class TvViewModel(
 
     fun sendTouch(action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
         val released = action == RcTouchCodec.ACTION_UP || action == RcTouchCodec.ACTION_CANCEL
+        // MOUSE 源下：DOWN/MOVE(按住) 时 buttonState 置位主键，UP/CANCEL 清零。
+        // 电视端据此把触摸当成「鼠标按下-拖动-抬起」，从而显示可定位指针、侧边栏联动；
+        // 若始终为 0 会被当成悬停移动，点击无效。
+        val buttonState = if (released) 0 else RcTouchCodec.BUTTON_PRIMARY
         touchFrames.trySend(
             RcTouchCodec.TouchEvent(
                 action = action,
@@ -404,6 +408,9 @@ class TvViewModel(
                         x = x, y = y, pressure = if (released) 0f else 1f,
                     ),
                 ),
+                buttonState = buttonState,
+                deviceId = RcTouchCodec.VIRTUAL_MOUSE_DEVICE_ID,
+                source = RcTouchCodec.SOURCE_MOUSE,
             )
         )
     }

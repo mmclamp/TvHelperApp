@@ -44,8 +44,15 @@ object RcTouchCodec {
     /** InputDevice.SOURCE_TOUCHSCREEN */
     const val SOURCE_TOUCHSCREEN = 0x00001002
 
-    /** InputDevice.SOURCE_MOUSE —— 用鼠标源可得到「指针式」拖动，部分电视更适配 */
+    /**
+     * InputDevice.SOURCE_MOUSE —— 鼠标源。小米电视对 RC 触控板触摸用 MOUSE 源时
+     * 才会在电视上显示可定位指针并联动侧边栏（TOUCHSCREEN 源进入 touch mode 会清除
+     * DPAD 焦点高亮，表现为「焦点对不上、不知在哪」）。复刻遥控页统一用此源。
+     */
     const val SOURCE_MOUSE = 0x00002002
+
+    /** MotionEvent.BUTTON_PRIMARY —— 鼠标左键按下态；DOWN/MOVE(按住) 时置位，UP/CANCEL 清零 */
+    const val BUTTON_PRIMARY = 1
 
     // ---- SendTouchData TLV code（原版 g2.n.c() → BinaryMemcacheOpcodes.xxx）----
     const val T_DOWN_TIME = 4
@@ -75,6 +82,12 @@ object RcTouchCodec {
 
     /** 虚拟触摸设备 id。-1 是虚拟键盘，配 SOURCE_TOUCHSCREEN 会被电视端判为非法设备 */
     const val VIRTUAL_TOUCH_DEVICE_ID = 0
+
+    /**
+     * 虚拟鼠标设备 id。MOUSE 源下电视端据此维护一个指针设备；用非零正数（而非 0/未知），
+     * 避免被 InputDispatcher 当成默认设备而忽略指针移动。
+     */
+    const val VIRTUAL_MOUSE_DEVICE_ID = 1
 
     @Volatile
     private var msgIdSeq = 0
@@ -114,9 +127,9 @@ object RcTouchCodec {
         val buttonState: Int = 0,
         val xPrecision: Float = 1f,
         val yPrecision: Float = 1f,
-        val deviceId: Int = VIRTUAL_TOUCH_DEVICE_ID,
+        val deviceId: Int = VIRTUAL_MOUSE_DEVICE_ID,
         val edgeFlags: Int = 0,
-        val source: Int = SOURCE_TOUCHSCREEN,
+        val source: Int = SOURCE_MOUSE,
         val flags: Int = 0,
     )
 

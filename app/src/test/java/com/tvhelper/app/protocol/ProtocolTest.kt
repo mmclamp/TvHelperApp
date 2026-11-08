@@ -242,8 +242,36 @@ class ProtocolTest {
         assertEquals(0, tlv.i(RcTouchCodec.T_POINTER_INDEX))
         assertEquals(960f, tlv.f(RcTouchCodec.T_X), 0.001f)
         assertEquals(540f, tlv.f(RcTouchCodec.T_Y), 0.001f)
-        assertEquals(RcTouchCodec.SOURCE_TOUCHSCREEN, tlv.i(RcTouchCodec.T_SOURCE))
-        assertEquals(RcTouchCodec.VIRTUAL_TOUCH_DEVICE_ID, tlv.i(RcTouchCodec.T_DEVICE_ID))
+        assertEquals(RcTouchCodec.SOURCE_MOUSE, tlv.i(RcTouchCodec.T_SOURCE))
+        assertEquals(RcTouchCodec.VIRTUAL_MOUSE_DEVICE_ID, tlv.i(RcTouchCodec.T_DEVICE_ID))
+    }
+
+    /** 鼠标源下：按下/拖动态 buttonState 置位主键(1)，抬起/取消清零(0) */
+    @Test
+    fun touchMouseSourceSetsButtonStateForPressAndRelease() {
+        RcTouchCodec.resetMsgIdForTest(0)
+        val down = RcTouchCodec.frame(
+            RcTouchCodec.TouchEvent(
+                action = RcTouchCodec.ACTION_DOWN,
+                downTime = 5L, eventTime = 5L,
+                pointers = listOf(RcTouchCodec.TouchPointer(x = 100f, y = 100f)),
+                buttonState = RcTouchCodec.BUTTON_PRIMARY,
+            )
+        )
+        val up = RcTouchCodec.frame(
+            RcTouchCodec.TouchEvent(
+                action = RcTouchCodec.ACTION_UP,
+                downTime = 5L, eventTime = 30L,
+                pointers = listOf(RcTouchCodec.TouchPointer(x = 100f, y = 100f, pressure = 0f)),
+                buttonState = 0,
+            )
+        )
+        val downTlv = parseTlv(down.copyOfRange(10, down.size), ::touchTlvKind)
+        val upTlv = parseTlv(up.copyOfRange(10, up.size), ::touchTlvKind)
+        assertEquals(RcTouchCodec.SOURCE_MOUSE, downTlv.i(RcTouchCodec.T_SOURCE))
+        assertEquals(RcTouchCodec.BUTTON_PRIMARY, downTlv.i(RcTouchCodec.T_BUTTON_STATE)) // 按下=1
+        assertEquals(0, upTlv.i(RcTouchCodec.T_BUTTON_STATE))                            // 抬起=0
+        assertEquals(RcTouchCodec.SOURCE_MOUSE, upTlv.i(RcTouchCodec.T_SOURCE))
     }
 
     /** 锁死 TLV code 序列：必须与 g2.n.c() 引用的 BinaryMemcacheOpcodes 常量一致 */
