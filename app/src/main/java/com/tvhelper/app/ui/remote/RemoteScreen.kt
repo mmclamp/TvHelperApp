@@ -826,6 +826,9 @@ private fun PowerIcon(tint: Color, modifier: Modifier = Modifier) {
 private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, height: Dp = 200.dp) {
     val context = LocalContext.current
     val vibrator = remember { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
+    // 触控板手势震动反馈（对齐原版：每滑一下/轻点都有震动）。
+    // 即便已声明 VIBRATE 权限，个别 ROM 仍可能抛异常，这里兜底吞掉避免闪退。
+    fun buzz() = runCatching { vibrator?.vibrate(35) }
     var boxSize by remember { mutableStateOf(Offset(1f, 1f)) }
     // 用 updated state 而非 pointerInput(enabled) 作 key：连接态变化不会打断进行中的手势
     val enabledNow by rememberUpdatedState(enabled)
@@ -865,7 +868,7 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
                                 if (dy > 0) TvKey.DPAD_DOWN else TvKey.DPAD_UP
                             }
                             vm.sendKey(key)
-                            vibrator?.vibrate(35)
+                            buzz()
                             // 越过阈值后重置基准点，继续滑动可连续发方向键
                             refX = change.position.x
                             refY = change.position.y
@@ -877,7 +880,7 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
                     // 全程未越过阈值 = 轻点，发确认键
                     if (!firedDir) {
                         vm.sendKey(TvKey.DPAD_CENTER)
-                        vibrator?.vibrate(35)
+                        buzz()
                     }
                 }
             },
