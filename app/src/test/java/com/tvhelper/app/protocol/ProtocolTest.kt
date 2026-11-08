@@ -238,11 +238,35 @@ class ProtocolTest {
         assertEquals(payload.size - 7, Bytes.readI16(payload, 5))
 
         val tlv = parseTlv(payload.copyOfRange(7, payload.size), ::touchTlvKind)
-        assertEquals(1, tlv.i(0x0C))                   // pointerCount
-        assertEquals(0, tlv.i(0x0D))                   // pointer index
-        assertEquals(960f, tlv.f(0x1B), 0.001f)        // x
-        assertEquals(540f, tlv.f(0x17), 0.001f)        // y
-        assertEquals(RcTouchCodec.SOURCE_TOUCHSCREEN, tlv.i(7))
+        assertEquals(1, tlv.i(RcTouchCodec.T_POINTER_COUNT))
+        assertEquals(0, tlv.i(RcTouchCodec.T_POINTER_INDEX))
+        assertEquals(960f, tlv.f(RcTouchCodec.T_X), 0.001f)
+        assertEquals(540f, tlv.f(RcTouchCodec.T_Y), 0.001f)
+        assertEquals(RcTouchCodec.SOURCE_TOUCHSCREEN, tlv.i(RcTouchCodec.T_SOURCE))
+        assertEquals(RcTouchCodec.VIRTUAL_TOUCH_DEVICE_ID, tlv.i(RcTouchCodec.T_DEVICE_ID))
+    }
+
+    /** 锁死 TLV code 序列：必须与 g2.n.c() 引用的 BinaryMemcacheOpcodes 常量一致 */
+    @Test
+    fun touchTlvCodesMatchOriginalOpcodes() {
+        val frame = RcTouchCodec.frame(
+            RcTouchCodec.TouchEvent(
+                action = RcTouchCodec.ACTION_MOVE,
+                downTime = 1L,
+                eventTime = 2L,
+                pointers = listOf(RcTouchCodec.TouchPointer(x = 1f, y = 2f)),
+            )
+        )
+        val data = frame.copyOfRange(10, frame.size)   // 3B RC 头 + 7B SendTouchHeader
+        assertEquals(
+            listOf(
+                4, 5, 2, 0x10,
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C,
+                1, 8, 9, 10, 6, 0x0B, 7, 3,
+            ),
+            tlvCodes(data),
+        )
+        assertEquals(128, data.size)
     }
 
     @Test
@@ -261,10 +285,10 @@ class ProtocolTest {
         )
         val payload = frame.copyOfRange(3, frame.size)
         val tlv = parseTlv(payload.copyOfRange(7, payload.size), ::touchTlvKind)
-        assertEquals(RcTouchCodec.ACTION_UP, tlv.i(2))
-        assertEquals(320f, tlv.f(0x1B), 0.001f)   // UP 必须保留最后坐标
-        assertEquals(180f, tlv.f(0x17), 0.001f)
-        assertEquals(0f, tlv.f(0x11), 0.001f)     // 抬起的 pressure 为 0
+        assertEquals(RcTouchCodec.ACTION_UP, tlv.i(RcTouchCodec.T_ACTION))
+        assertEquals(320f, tlv.f(RcTouchCodec.T_X), 0.001f)   // UP 必须保留最后坐标
+        assertEquals(180f, tlv.f(RcTouchCodec.T_Y), 0.001f)
+        assertEquals(0f, tlv.f(RcTouchCodec.T_PRESSURE), 0.001f) // 抬起的 pressure 为 0
         assertEquals(1_234_000L, tlv.l(4))
         assertEquals(1_234_120L, tlv.l(5))
     }
@@ -449,14 +473,30 @@ class ProtocolTest {
     }
 
     /**
-     * 触摸 TLV：只有 04 downTime / 05 eventTime 是 i64；
-     * 0x10~0x16、0x1B、0x17、09、0A 是 f32；其余 i32。
-     * 注意 09 与 0C 在触摸里分别是 xPrecision / pointerCount，与按键语义不同。
+     * 触摸 TLV：04/05 是 i64；几何量 0x14~0x1C 与 09/0A 是 f32；其余 i32。
+     * code 值对齐原版 BinaryMemcacheOpcodes，改动需同步 RcTouchCodec 注释表。
      */
     private fun touchTlvKind(code: Int): TlvKind = when (code) {
         4, 5 -> TlvKind.LONG
-        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x1B, 0x17, 9, 10 -> TlvKind.FLOAT
+        0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 9, 10 -> TlvKind.FLOAT
         else -> TlvKind.INT
+    }
+
+    /** 按 code 决定字段宽度，顺序取出所有 TLV 的 code（用于锁死协议布局） */
+    private fun tlvCodes(data: ByteArray): List<Int> {
+        val codes = ArrayList<Int>()
+        var i = 0
+        while (i < data.size) {
+            val code = Bytes.u8(data, i)
+            codes.add(code)
+            val width = when (touchTlvKind(code)) {
+                TlvKind.LONG -> 8
+                TlvKind.INT, TlvKind.FLOAT -> 4
+                TlvKind.STRING -> error("触摸 TLV 不含字符串：$code")
+            }
+            i += 1 + width
+        }
+        return codes
     }
 
     private fun parseTlv(data: ByteArray, kind: (Int) -> TlvKind = ::keyTlvKind): Tlv {

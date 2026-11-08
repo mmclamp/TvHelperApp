@@ -14,16 +14,20 @@ import com.tvhelper.app.protocol.Bytes
  *   [TLV ...]                                      <- SendTouchData
  * ```
  *
- * SendTouchData 为 MotionEvent 全量序列化，TLV 子码（对应 Netty opcode 常量）：
+ * SendTouchData 为 MotionEvent 全量序列化，TLV 子码必须严格对齐原版
+ * `g2.n.c()` 引用的 Netty `BinaryMemcacheOpcodes` 常量（不是连续编号！）：
  * ```
- * 04 downTime(i64)  05 eventTime(i64)  02 action(i32)  0C pointerCount(i32)
- * 每指: 0D index(i32) 0E id(i32) 0F toolType(i32)
- *       10 orientation(f32) 11 pressure(f32) 12 size(f32)
- *       13 toolMajor(f32) 14 toolMinor(f32) 15 touchMajor(f32) 16 touchMinor(f32)
- *       1B x(f32) 17 y(f32)
+ * 04 downTime(i64)  05 eventTime(i64)  02 action(i32)  10 pointerCount(i32)
+ * 每指: 11 index(i32) 12 id(i32) 13 toolType(i32)
+ *       14 orientation(f32) 15 pressure(f32) 16 size(f32)
+ *       17 toolMajor(f32) 18 toolMinor(f32) 19 touchMajor(f32) 1A touchMinor(f32)
+ *       1B x(f32) 1C y(f32)
  * 01 metaState(i32)  08 buttonState(i32)  09 xPrecision(f32)  0A yPrecision(f32)
  * 06 deviceId(i32)  0B edgeFlags(i32)  07 source(i32)  03 flags(i32)
  * ```
+ * 历史坑：早期实现把 code 当成从 0C 起的连续编号，结果电视端按 code 解析时
+ * pointerCount 缺失（默认 0 指），且 y(17) 撞上 toolMajor，整帧被丢弃，
+ * 表现为「帧全部发出但电视毫无反应」。改动此表前务必对照 g2/n.java。
  */
 object RcTouchCodec {
 
@@ -42,6 +46,35 @@ object RcTouchCodec {
 
     /** InputDevice.SOURCE_MOUSE —— 用鼠标源可得到「指针式」拖动，部分电视更适配 */
     const val SOURCE_MOUSE = 0x00002002
+
+    // ---- SendTouchData TLV code（原版 g2.n.c() → BinaryMemcacheOpcodes.xxx）----
+    const val T_DOWN_TIME = 4
+    const val T_EVENT_TIME = 5
+    const val T_ACTION = 2
+    const val T_POINTER_COUNT = 0x10   // STAT
+    const val T_POINTER_INDEX = 0x11   // SETQ
+    const val T_POINTER_ID = 0x12      // ADDQ
+    const val T_TOOL_TYPE = 0x13       // REPLACEQ
+    const val T_ORIENTATION = 0x14     // DELETEQ
+    const val T_PRESSURE = 0x15        // INCREMENTQ
+    const val T_SIZE = 0x16            // DECREMENTQ
+    const val T_TOOL_MAJOR = 0x17      // QUITQ
+    const val T_TOOL_MINOR = 0x18      // FLUSHQ
+    const val T_TOUCH_MAJOR = 0x19     // APPENDQ
+    const val T_TOUCH_MINOR = 0x1A     // PREPENDQ
+    const val T_X = 0x1B
+    const val T_Y = 0x1C               // TOUCH
+    const val T_META_STATE = 1
+    const val T_BUTTON_STATE = 8
+    const val T_X_PRECISION = 9
+    const val T_Y_PRECISION = 10
+    const val T_DEVICE_ID = 6
+    const val T_EDGE_FLAGS = 0x0B      // VERSION
+    const val T_SOURCE = 7
+    const val T_FLAGS = 3
+
+    /** 虚拟触摸设备 id。-1 是虚拟键盘，配 SOURCE_TOUCHSCREEN 会被电视端判为非法设备 */
+    const val VIRTUAL_TOUCH_DEVICE_ID = 0
 
     @Volatile
     private var msgIdSeq = 0
@@ -81,7 +114,7 @@ object RcTouchCodec {
         val buttonState: Int = 0,
         val xPrecision: Float = 1f,
         val yPrecision: Float = 1f,
-        val deviceId: Int = RcKeyCodec.VIRTUAL_KEYBOARD_ID,
+        val deviceId: Int = VIRTUAL_TOUCH_DEVICE_ID,
         val edgeFlags: Int = 0,
         val source: Int = SOURCE_TOUCHSCREEN,
         val flags: Int = 0,
@@ -93,41 +126,41 @@ object RcTouchCodec {
 
     fun buildTouchData(e: TouchEvent): ByteArray {
         var out = Bytes.concat(
-            l(4, e.downTime),
-            l(5, e.eventTime),
-            i(2, e.action),
-            i(0x0C, e.pointers.size),
+            l(T_DOWN_TIME, e.downTime),
+            l(T_EVENT_TIME, e.eventTime),
+            i(T_ACTION, e.action),
+            i(T_POINTER_COUNT, e.pointers.size),
         )
         e.pointers.forEachIndexed { index, p ->
             out = Bytes.concat(
                 out,
-                i(0x0D, index),
-                i(0x0E, p.id),
-                i(0x0F, p.toolType),
-                f(0x10, p.orientation),
-                f(0x11, p.pressure),
-                f(0x12, p.size),
-                f(0x13, p.toolMajor),
-                f(0x14, p.toolMinor),
-                f(0x15, p.touchMajor),
-                f(0x16, p.touchMinor),
-                f(0x1B, p.x),
-                f(0x17, p.y),
+                i(T_POINTER_INDEX, index),
+                i(T_POINTER_ID, p.id),
+                i(T_TOOL_TYPE, p.toolType),
+                f(T_ORIENTATION, p.orientation),
+                f(T_PRESSURE, p.pressure),
+                f(T_SIZE, p.size),
+                f(T_TOOL_MAJOR, p.toolMajor),
+                f(T_TOOL_MINOR, p.toolMinor),
+                f(T_TOUCH_MAJOR, p.touchMajor),
+                f(T_TOUCH_MINOR, p.touchMinor),
+                f(T_X, p.x),
+                f(T_Y, p.y),
             )
         }
         out = Bytes.concat(
             out,
-            i(1, e.metaState),
-            i(8, e.buttonState),
-            f(9, e.xPrecision),
-            f(10, e.yPrecision),
+            i(T_META_STATE, e.metaState),
+            i(T_BUTTON_STATE, e.buttonState),
+            f(T_X_PRECISION, e.xPrecision),
+            f(T_Y_PRECISION, e.yPrecision),
         )
         out = Bytes.concat(
             out,
-            i(6, e.deviceId),
-            i(11, e.edgeFlags),
-            i(7, e.source),
-            i(3, e.flags),
+            i(T_DEVICE_ID, e.deviceId),
+            i(T_EDGE_FLAGS, e.edgeFlags),
+            i(T_SOURCE, e.source),
+            i(T_FLAGS, e.flags),
         )
         return out
     }
