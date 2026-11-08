@@ -41,8 +41,11 @@ class VoiceUdtClient(
     companion object {
         private const val TAG = "VoiceUdtClient"
         private const val SAMPLE_RATE = 16000
-        private const val CHANNELS = AudioFormat.CHANNEL_IN_STEREO
+        // 原版 t8.a$d：f21542f=16=CHANNEL_IN_MONO、f21543g=2=ENCODING_PCM_16BIT
+        // 电视端小爱按「单声道 16bit/16k」解码，错用 STEREO 会让每帧采样错位导致识别失败。
+        private const val CHANNELS = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
+        private const val AUDIO_SOURCE = MediaRecorder.AudioSource.MIC // 原版 f21540d=1=MIC
         private const val READ_CHUNK = 4096
         private const val CONNECT_TIMEOUT_MS = 6000
 
@@ -68,6 +71,8 @@ class VoiceUdtClient(
         out = s.getOutputStream()
 
         // 1) 传输层握手：o6.b 包 {0,0,0,0,5,0, lp>>8, lp, p>>8, p}
+        //    关键：o6.d 构造里调用 b(0, 0, handshake) —— 包头里的 localPort/param 必须填 0，
+        //    真正的 3335/2050 写在 UDTControlData 负载（上面 10 字节），不能填进包头。
         val lp = UdtPacketCodec.DEFAULT_LOCAL_PORT
         val p = UdtPacketCodec.DEFAULT_PARAM
         val transport = byteArrayOf(
@@ -75,8 +80,11 @@ class VoiceUdtClient(
             (lp ushr 8).toByte(), lp.toByte(),
             (p ushr 8).toByte(), p.toByte(),
         )
-        sendRaw(UdtPacketCodec.encode(transport))
-        // 2) 语音会话握手（未配对路径）
+        sendRaw(UdtPacketCodec.encode(transport, 0, 0))
+        // 原版 onConnectionCreated 是在「收到电视对握手的回包」后才发会话握手，
+        // 这里等一小段让电视完成握手处理再发后续帧，避免握手还没落地就被覆盖。
+        Thread.sleep(150)
+        // 2) 语音会话握手（未配对路径，包头填真实 3335/2050）
         sendRaw(UdtPacketCodec.encode(CMD_SESSION_HELLO))
         true
     }.onFailure { Log.w(TAG, "connect 失败：${it.message}") }.getOrDefault(false)
@@ -93,7 +101,7 @@ class VoiceUdtClient(
                 val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNELS, ENCODING)
                 val bufSize = if (minBuf > SAMPLE_RATE) minBuf else SAMPLE_RATE
                 val ar = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    AUDIO_SOURCE,
                     SAMPLE_RATE, CHANNELS, ENCODING, bufSize,
                 )
                 if (ar.state != AudioRecord.STATE_INITIALIZED) {

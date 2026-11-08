@@ -647,4 +647,32 @@ class ProtocolTest {
                   ((frame[10].toInt() and 0xFF) shl 8) or (frame[11].toInt() and 0xFF)
         assertEquals(4096, len)
     }
+
+    /**
+     * 传输层握手帧（o6.d 构造里 b(0,0,handshake)）：
+     * 包头里的 localPort/param 必须是 0，真正的 3335/2050 在 UDTControlData 负载里。
+     * 这是 v1.8.42 修复语音"无效果"的关键回归点（此前错把 3335/2050 填进包头）。
+     */
+    @Test
+    fun udtTransportHandshakeHeaderUsesZeroLocalPortParam() {
+        val lp = UdtPacketCodec.DEFAULT_LOCAL_PORT
+        val p = UdtPacketCodec.DEFAULT_PARAM
+        val transport = byteArrayOf(
+            0, 0, 0, 0, 5, 0,
+            (lp ushr 8).toByte(), lp.toByte(),
+            (p ushr 8).toByte(), p.toByte(),
+        )
+        val frame = UdtPacketCodec.encode(transport, 0, 0)
+        assertEquals(26, frame.size)
+        // 包头 localPort / param 必须为 0
+        assertEquals(0, ((frame[12].toInt() and 0xFF) shl 8) or (frame[13].toInt() and 0xFF))
+        assertEquals(0, ((frame[14].toInt() and 0xFF) shl 8) or (frame[15].toInt() and 0xFF))
+        // 长度字段 = 10（负载）
+        val len = ((frame[8].toInt() and 0xFF) shl 24) or
+                  ((frame[9].toInt() and 0xFF) shl 16) or
+                  ((frame[10].toInt() and 0xFF) shl 8) or (frame[11].toInt() and 0xFF)
+        assertEquals(10, len)
+        // 负载正好是 UDTControlData
+        assertArrayEquals(transport, frame.copyOfRange(16, 26))
+    }
 }
