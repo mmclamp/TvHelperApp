@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import android.os.Build
 import android.os.SystemClock
+import android.os.Vibrator
+import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -62,7 +64,6 @@ import androidx.core.content.ContextCompat
 import com.tvhelper.app.data.ConnectionState
 import com.tvhelper.app.data.PowerTapResult
 import com.tvhelper.app.data.TvRepository
-import com.tvhelper.app.protocol.rc.RcTouchCodec
 import com.tvhelper.app.protocol.rc.TvKey
 import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.RoundButton
@@ -70,12 +71,12 @@ import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
 import com.tvhelper.app.ui.theme.TvColors
 import com.tvhelper.app.vm.TvViewModel
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
 /** 触控板映射到的虚拟电视分辨率（AirKan 触摸是绝对坐标） */
-private const val VIRTUAL_W = 1920f
-private const val VIRTUAL_H = 1080f
+private const val GESTURE_THRESHOLD_RATIO = 0.16f
 
 /**
  * 遥控界面本地调色板：对标小米/Redmi 极简暗色遥控——纯黑画布、悬浮深灰面板、
@@ -184,7 +185,6 @@ fun RemoteScreen(vm: TvViewModel, onGoConnect: () -> Unit = {}) {
                     }
 
                     BottomRow(vm = vm, enabled = connected, palette = palette)
-                    PlaybackRow(vm = vm, enabled = connected, palette = palette)
                 }
             }
         }
@@ -551,49 +551,7 @@ private fun BottomRow(vm: TvViewModel, enabled: Boolean, palette: RemotePalette)
 }
 
 @Composable
-private fun PlaybackRow(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RoundButton(
-            onPress = { vm.sendKey(TvKey.MEDIA_PREVIOUS) },
-            enabled = enabled,
-            size = 48,
-            container = palette.keyFill,
-            contentColor = palette.keyGlyph,
-            pressColor = palette.keyFillPressed,
-        ) { Text("上集", style = MaterialTheme.typography.labelSmall, color = palette.keyGlyph) }
-        RoundButton(
-            onPress = { vm.sendKey(TvKey.MEDIA_PLAY_PAUSE) },
-            enabled = enabled,
-            size = 60,
-            container = palette.keyFill,
-            contentColor = palette.keyGlyph,
-            pressColor = palette.keyFillPressed,
-        ) { Icon(Icons.Default.PlayArrow, "播放暂停", tint = palette.keyGlyph, modifier = Modifier.size(30.dp)) }
-        RoundButton(
-            onPress = { vm.sendKey(TvKey.MEDIA_NEXT) },
-            enabled = enabled,
-            size = 48,
-            container = palette.keyFill,
-            contentColor = palette.keyGlyph,
-            pressColor = palette.keyFillPressed,
-        ) { Text("下集", style = MaterialTheme.typography.labelSmall, color = palette.keyGlyph) }
-    }
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-    ) {
-        PillButton("快退", onClick = { vm.sendKey(TvKey.MEDIA_REWIND) }, enabled = enabled)
-        PillButton("快进", onClick = { vm.sendKey(TvKey.MEDIA_FAST_FORWARD) }, enabled = enabled)
-        PillButton("设置", onClick = { vm.sendKey(TvKey.SETTINGS) }, enabled = enabled)
-    }
-}
-
 /** 支持长按连发的按键（中性按压态） */
-@Composable
 private fun RepeatKeyButton(
     vm: TvViewModel,
     keyCode: Int,
@@ -852,24 +810,25 @@ private fun PowerIcon(tint: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * 触控板：把手指在手机上的绝对位置映射到电视虚拟屏幕，走 RC type 6 SendTouch。
+ * 触控板（手势模式，对齐原版 TrackPad / GesturePad 默认行为，而非绝对坐标指针）：
+ * - 手指滑动超过阈值 → 发对应方向键（DPAD_LEFT/RIGHT/UP/DOWN）；每越过一次阈值再补发一次，
+ *   于是「滑得越远方向键发得越多」，与物理遥控方向键一致。
+ * - 轻点（未越过阈值即抬起） → 发确认键 DPAD_CENTER。
+ * - 每次手势都触发手机震动反馈（原版全局按键震动；触控板每滑一下都发方向键，于是每次都有震动提示）。
  *
- * v1.8.35 修复四个导致「完全失效」的问题：
- * - 时间戳必须是 uptimeMillis（与按键帧一致）；原先用 currentTimeMillis 的 epoch 量级，
- *   电视端 MotionEvent.obtain 重建后手势会被判为超时/异常丢弃。
- * - 手写 DOWN/MOVE/UP：detectDragGestures 需越过 touchSlop 才回调，纯点击一帧都不发。
- * - UP/CANCEL 带最后坐标（原先硬编码 0,0，手指会瞬移到左上角）。
- * - 所有帧进 ViewModel 串行队列，禁止每帧各起协程导致 UP 先于 DOWN 到达。
+ * 为什么不用绝对坐标指针：原版小米电视助手主遥控页的触控板默认就是「手势→方向键」，
+ * 电视端按 DPAD 导航，侧边栏/焦点天然联动；绝对坐标指针会令电视进入 touch mode、清掉焦点高亮，
+ * 表现为「不知焦点在哪、侧边栏不联动」。这也是此前触摸「能滑动但焦点对不上」的根因。
+ *
+ * 注：原版还有可切换的「鼠标模式」（UDT dxdy 相对位移，Mousepad），属进阶模式，本期不做。
  */
 @Composable
 private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, height: Dp = 200.dp) {
+    val context = LocalContext.current
+    val vibrator = remember { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
     var boxSize by remember { mutableStateOf(Offset(1f, 1f)) }
-    // 用 updated state 而非 pointerInput(enabled) 作 key：连接态变化不会打断进行中的手势，
-    // 否则 lambda 重启会导致 UP 丢失、电视端手指一直按着。
+    // 用 updated state 而非 pointerInput(enabled) 作 key：连接态变化不会打断进行中的手势
     val enabledNow by rememberUpdatedState(enabled)
-
-    fun tvX(x: Float) = ((x / boxSize.x.coerceAtLeast(1f)) * VIRTUAL_W).coerceIn(0f, VIRTUAL_W)
-    fun tvY(y: Float) = ((y / boxSize.y.coerceAtLeast(1f)) * VIRTUAL_H).coerceIn(0f, VIRTUAL_H)
 
     Box(
         modifier = Modifier
@@ -884,41 +843,42 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
                     down.consume()
                     if (!enabledNow) return@awaitEachGesture
 
-                    val downAt = SystemClock.uptimeMillis()
-                    var last = down.position
-                    var lastMoveAt = downAt
-                    vm.sendTouch(
-                        RcTouchCodec.ACTION_DOWN, tvX(last.x), tvY(last.y), downAt, downAt,
-                    )
+                    var refX = down.position.x
+                    var refY = down.position.y
+                    var firedDir = false
+                    val thrX = boxSize.x.coerceAtLeast(1f) * GESTURE_THRESHOLD_RATIO
+                    val thrY = boxSize.y.coerceAtLeast(1f) * GESTURE_THRESHOLD_RATIO
 
-                    var sawUp = false
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        last = change.position
                         if (!change.pressed) {
                             change.consume()
-                            sawUp = true
                             break
                         }
-                        if (change.positionChangedIgnoreConsumed()) {
-                            change.consume()
-                            val now = SystemClock.uptimeMillis()
-                            // 60fps 拖动节流到 ~60Hz，避免队列积压把 UP 挤到后面
-                            if (now - lastMoveAt >= 16L) {
-                                lastMoveAt = now
-                                vm.sendTouch(
-                                    RcTouchCodec.ACTION_MOVE, tvX(last.x), tvY(last.y), downAt, now,
-                                )
+                        val dx = change.position.x - refX
+                        val dy = change.position.y - refY
+                        if (abs(dx) > thrX || abs(dy) > thrY) {
+                            val key = if (abs(dx) > abs(dy)) {
+                                if (dx > 0) TvKey.DPAD_RIGHT else TvKey.DPAD_LEFT
+                            } else {
+                                if (dy > 0) TvKey.DPAD_DOWN else TvKey.DPAD_UP
                             }
+                            vm.sendKey(key)
+                            vibrator?.vibrate(35)
+                            // 越过阈值后重置基准点，继续滑动可连续发方向键
+                            refX = change.position.x
+                            refY = change.position.y
+                            firedDir = true
                         }
+                        change.consume()
                     }
 
-                    val now = SystemClock.uptimeMillis()
-                    vm.sendTouch(
-                        if (sawUp) RcTouchCodec.ACTION_UP else RcTouchCodec.ACTION_CANCEL,
-                        tvX(last.x), tvY(last.y), downAt, now,
-                    )
+                    // 全程未越过阈值 = 轻点，发确认键
+                    if (!firedDir) {
+                        vm.sendKey(TvKey.DPAD_CENTER)
+                        vibrator?.vibrate(35)
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
@@ -932,7 +892,7 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (enabled) "在此滑动以操控电视" else "未连接",
+                if (enabled) "滑动操控 · 轻点确认" else "未连接",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.label,
             )
