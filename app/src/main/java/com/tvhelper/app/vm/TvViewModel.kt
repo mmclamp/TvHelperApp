@@ -2,6 +2,7 @@ package com.tvhelper.app.vm
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import com.tvhelper.app.net.DiscoveredDevice
 import com.tvhelper.app.net.MdnsDiscovery
 import com.tvhelper.app.net.NetUtils
 import com.tvhelper.app.net.TvApi
+import com.tvhelper.app.net.VoiceUdtClient
 import com.tvhelper.app.protocol.rc.RcKeyCodec
 import com.tvhelper.app.protocol.rc.RcTouchCodec
 import com.tvhelper.app.protocol.rc.TvKey
@@ -276,6 +278,39 @@ class TvViewModel(
     /** 配套 pressKey：发一次 UP 复用按下时 downTime 配对，避免电视端按键卡死 */
     fun releaseKey(keyCode: Int, downTime: Long) {
         viewModelScope.launch { repo.sendKeyUp(keyCode, downTime, eventTime = android.os.SystemClock.uptimeMillis()) }
+    }
+
+    // ---------------- 原版语音（手机麦克风 → TCP:6093 → 电视端小爱识别）
+
+    private var voiceClient: VoiceUdtClient? = null
+
+    /**
+     * 启动原版式语音：建 TCP:6093 通道并把手机麦克风 PCM 实时推流给电视端小爱识别。
+     * 在 IO 协程内建连，成功才置 [voiceClient]；UI 以「按住即播、松手即停」语义调用即可。
+     */
+    fun startVoice() {
+        if (voiceClient != null) return
+        val host = connection.value.device?.host ?: run {
+            Log.w("TvViewModel", "startVoice 但电视未连接")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val client = VoiceUdtClient(host)
+            if (client.connect()) {
+                voiceClient = client
+                client.startRecording()
+                Log.i("TvViewModel", "语音通道已连 $host，开始推流")
+            } else {
+                Log.w("TvViewModel", "语音通道连接电视 $host 失败")
+            }
+        }
+    }
+
+    /** 停止语音推流并关闭通道 */
+    fun stopVoice() {
+        val c = voiceClient ?: return
+        voiceClient = null
+        viewModelScope.launch(Dispatchers.IO) { c.stop() }
     }
 
     private var repeatJob: Job? = null

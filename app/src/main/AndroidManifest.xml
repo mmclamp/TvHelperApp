@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 原版语音：手机麦克风录音经 TCP:6093 实时推流给电视端小爱识别（dangerous 权限，运行时申请） -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 触控板手势震动反馈（普通权限，安装即授权，无需运行时申请） -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

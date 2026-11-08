@@ -554,21 +554,33 @@ private fun BottomRow(vm: TvViewModel, enabled: Boolean, palette: RemotePalette)
 /**
  * 底部语音长条（对标原版遥控页最底「长按说出你想看」通栏按钮）。
  *
- * 原版语音键（`MiboxRCActivity` 的 d 类 OnTouchListener + `t8.a` VoiceManager）的实现是：
- * 按住 → 手机麦克风录音 + 经 UDT 6093 把 PCM 音频流实时发给电视 → 电视端小爱识别执行；
- * 松手停止；按下<400ms 提示「请按住语音键说话」。这是一套完整的「手机当麦克风」链路，
- * 依赖 UDT 私有通道 + RECORD_AUDIO 权限 + 语音识别，复刻代价很大。
- *
- * 本期用轻量等价实现：长按 = 发 KEYCODE_VOICE_ASSIST(231) 的 DOWN，松手发 UP，
- * 由电视端弹出小爱/语音助手聆听界面（电视麦克风听你说）。不申请录音权限、不碰 UDT 音频流，
- * 交互意图与「长按说出你想看」一致。若日后要完整复刻原版手机录音流，再单独开 UDT 6093 音频通道。
+ * 完整复刻原版语音链路（t8.a VoiceManager）：
+ * 按住 → 申请 RECORD_AUDIO 权限 → 经 TCP:6093 把手机麦克风 16k/stereo/PCM16 实时推给电视
+ * → 电视端小爱识别执行；松手停止。不依赖小米私有 UDT 库（已逆向确认 6093 实为 TCP+私有包头）。
  */
 @Composable
 private fun VoiceBar(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) {
     val context = LocalContext.current
     val vibrator = remember { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
     fun buzz() = runCatching { vibrator?.vibrate(35) }
-    var downTime by remember { mutableStateOf(0L) }
+
+    val conn by vm.connection.collectAsState()
+    val host = conn.device?.host
+
+    var hasRecord by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val recordLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // 权限弹窗是异步的，用户此刻并不在「按住」状态，故此处仅记录授权结果，
+        // 真正开始录音由用户下一次长按触发（避免无人松手导致录音停不下来）。
+        hasRecord = granted
+    }
+
     var pressing by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -580,8 +592,12 @@ private fun VoiceBar(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
-                    if (!enabled) return@awaitEachGesture
-                    downTime = vm.pressKey(TvKey.VOICE_ASSIST)
+                    if (!enabled || host.isNullOrBlank()) return@awaitEachGesture
+                    if (!hasRecord) {
+                        recordLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        return@awaitEachGesture
+                    }
+                    vm.startVoice()
                     pressing = true
                     buzz()
                     var released = false
@@ -590,7 +606,7 @@ private fun VoiceBar(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) 
                         if (e.changes.firstOrNull { it.id == down.id }?.pressed != true) released = true
                     }
                     pressing = false
-                    vm.releaseKey(TvKey.VOICE_ASSIST, downTime)
+                    vm.stopVoice()
                 }
             },
         contentAlignment = Alignment.CenterStart,
@@ -607,7 +623,7 @@ private fun VoiceBar(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) 
                 Box(Modifier.size(16.dp).offset(x = (-12).dp).clip(CircleShape).background(Color(0xFF1AD0B3)))
             }
             Text(
-                "长按说出你想看",
+                if (!hasRecord) "长按授权麦克风后说话" else "长按说出你想看",
                 color = palette.label,
                 style = MaterialTheme.typography.bodyMedium,
             )

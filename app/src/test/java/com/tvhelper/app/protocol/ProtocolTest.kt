@@ -8,6 +8,7 @@ import com.tvhelper.app.protocol.rc.RcTouchCodec
 import com.tvhelper.app.protocol.rc.RcVersionCodec
 import com.tvhelper.app.protocol.rc.TvKey
 import com.tvhelper.app.protocol.udt.KnownTvPackages
+import com.tvhelper.app.protocol.udt.UdtPacketCodec
 import com.tvhelper.app.protocol.udt.UdtCodec
 import com.tvhelper.app.protocol.udt.UdtMethods
 import org.json.JSONArray
@@ -613,5 +614,37 @@ class ProtocolTest {
         assertNull(RcPlayControlCodec.parseResponse(byteArrayOf(7, 0, 0)))
         val bad = byteArrayOf(7, 0, 0, 0, 1, 0, 9, 12) // dataLen=9 超出实际
         assertEquals(7, RcPlayControlCodec.parseResponse(bad)!!.first)
+    }
+
+    // —— 语音 UDT 帧封装（原版 com.xiaomi.milink.udt o6.c UDTPacket）——
+    @Test
+    fun udtPacketEncodes16ByteHeaderAndPayload() {
+        val payload = byteArrayOf(0x11, 34, 51, 0)
+        val frame = UdtPacketCodec.encode(payload)
+        assertEquals(20, frame.size)
+        assertEquals(0x55, frame[0].toInt() and 0xFF)
+        assertEquals(0x10, frame[1].toInt() and 0xFF)
+        assertEquals(0x10, frame[7].toInt() and 0xFF)
+        val len = ((frame[8].toInt() and 0xFF) shl 24) or
+                  ((frame[9].toInt() and 0xFF) shl 16) or
+                  ((frame[10].toInt() and 0xFF) shl 8) or
+                  (frame[11].toInt() and 0xFF)
+        assertEquals(4, len)
+        val lp = ((frame[12].toInt() and 0xFF) shl 8) or (frame[13].toInt() and 0xFF)
+        assertEquals(UdtPacketCodec.DEFAULT_LOCAL_PORT, lp)
+        val p = ((frame[14].toInt() and 0xFF) shl 8) or (frame[15].toInt() and 0xFF)
+        assertEquals(UdtPacketCodec.DEFAULT_PARAM, p)
+        assertArrayEquals(payload, frame.copyOfRange(16, 20))
+    }
+
+    @Test
+    fun udtPacketLargerPayloadHeaderLenField() {
+        val payload = ByteArray(4096) { it.toByte() }
+        val frame = UdtPacketCodec.encode(payload)
+        assertEquals(4112, frame.size)
+        val len = ((frame[8].toInt() and 0xFF) shl 24) or
+                  ((frame[9].toInt() and 0xFF) shl 16) or
+                  ((frame[10].toInt() and 0xFF) shl 8) or (frame[11].toInt() and 0xFF)
+        assertEquals(4096, len)
     }
 }
