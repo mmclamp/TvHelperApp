@@ -263,6 +263,21 @@ class TvViewModel(
         viewModelScope.launch { repo.sendKey(keyCode) }
     }
 
+    /**
+     * 长按语义：仅发一次 DOWN（不连发），返回按下时刻 downTime 供 releaseKey 配对。
+     * 专供语音键「按住唤醒小爱」——按下即唤起电视端聆听，松手结束。
+     */
+    fun pressKey(keyCode: Int): Long {
+        val downTime = android.os.SystemClock.uptimeMillis()
+        viewModelScope.launch { repo.sendKeyDown(keyCode, downTime, repeatCount = 0, eventTime = downTime) }
+        return downTime
+    }
+
+    /** 配套 pressKey：发一次 UP 复用按下时 downTime 配对，避免电视端按键卡死 */
+    fun releaseKey(keyCode: Int, downTime: Long) {
+        viewModelScope.launch { repo.sendKeyUp(keyCode, downTime, eventTime = android.os.SystemClock.uptimeMillis()) }
+    }
+
     private var repeatJob: Job? = null
 
     /** 长按中（等待松手发 UP）的按键码与按下时刻；keyCode null = 无长按 */

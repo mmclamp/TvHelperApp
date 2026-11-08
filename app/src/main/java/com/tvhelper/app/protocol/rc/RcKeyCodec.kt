@@ -138,6 +138,8 @@ object RcKeyCodec {
         TvKey.MEDIA_REWIND -> 168
         TvKey.MEDIA_FAST_FORWARD -> 208
         TvKey.ENTER -> 352
+        TvKey.SETTINGS -> 176
+        TvKey.VOICE_ASSIST -> 583   // Linux KEY_VOICE_ASSIST(0x247)
         else -> 0
     }
 
@@ -222,4 +224,6 @@ object TvKey {
     const val TAB = 61
     const val SEARCH = 84
     const val SETTINGS = 176
+    /** KEYCODE_VOICE_ASSIST：长按唤起电视端小爱 / 语音助手（轻量实现，非原版手机录音流） */
+    const val VOICE_ASSIST = 231
 }

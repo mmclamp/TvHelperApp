@@ -185,6 +185,7 @@ fun RemoteScreen(vm: TvViewModel, onGoConnect: () -> Unit = {}) {
                     }
 
                     BottomRow(vm = vm, enabled = connected, palette = palette)
+                    VoiceBar(vm = vm, enabled = connected, palette = palette)
                 }
             }
         }
@@ -550,6 +551,70 @@ private fun BottomRow(vm: TvViewModel, enabled: Boolean, palette: RemotePalette)
     }
 }
 
+/**
+ * 底部语音长条（对标原版遥控页最底「长按说出你想看」通栏按钮）。
+ *
+ * 原版语音键（`MiboxRCActivity` 的 d 类 OnTouchListener + `t8.a` VoiceManager）的实现是：
+ * 按住 → 手机麦克风录音 + 经 UDT 6093 把 PCM 音频流实时发给电视 → 电视端小爱识别执行；
+ * 松手停止；按下<400ms 提示「请按住语音键说话」。这是一套完整的「手机当麦克风」链路，
+ * 依赖 UDT 私有通道 + RECORD_AUDIO 权限 + 语音识别，复刻代价很大。
+ *
+ * 本期用轻量等价实现：长按 = 发 KEYCODE_VOICE_ASSIST(231) 的 DOWN，松手发 UP，
+ * 由电视端弹出小爱/语音助手聆听界面（电视麦克风听你说）。不申请录音权限、不碰 UDT 音频流，
+ * 交互意图与「长按说出你想看」一致。若日后要完整复刻原版手机录音流，再单独开 UDT 6093 音频通道。
+ */
+@Composable
+private fun VoiceBar(vm: TvViewModel, enabled: Boolean, palette: RemotePalette) {
+    val context = LocalContext.current
+    val vibrator = remember { context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator }
+    fun buzz() = runCatching { vibrator?.vibrate(35) }
+    var downTime by remember { mutableStateOf(0L) }
+    var pressing by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (pressing) palette.keyFillPressed else palette.keyFill)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (!enabled) return@awaitEachGesture
+                    downTime = vm.pressKey(TvKey.VOICE_ASSIST)
+                    pressing = true
+                    buzz()
+                    var released = false
+                    while (!released) {
+                        val e = awaitPointerEvent()
+                        if (e.changes.firstOrNull { it.id == down.id }?.pressed != true) released = true
+                    }
+                    pressing = false
+                    vm.releaseKey(TvKey.VOICE_ASSIST, downTime)
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            Modifier.padding(start = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 小爱三色标志（橙/蓝/青）近似
+            Row(Modifier.width(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(Color(0xFFFF6700)))
+                Box(Modifier.size(16.dp).offset(x = (-6).dp).clip(CircleShape).background(Color(0xFF2E9BFF)))
+                Box(Modifier.size(16.dp).offset(x = (-12).dp).clip(CircleShape).background(Color(0xFF1AD0B3)))
+            }
+            Text(
+                "长按说出你想看",
+                color = palette.label,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
 @Composable
 /** 支持长按连发的按键（中性按压态） */
 private fun RepeatKeyButton(
@@ -849,6 +914,8 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
                     var refX = down.position.x
                     var refY = down.position.y
                     var firedDir = false
+                    // 一次手势只震动一次：首次识别到方向或轻点时 buzz，之后不再嗡嗡
+                    var buzzed = false
                     val thrX = boxSize.x.coerceAtLeast(1f) * GESTURE_THRESHOLD_RATIO
                     val thrY = boxSize.y.coerceAtLeast(1f) * GESTURE_THRESHOLD_RATIO
 
@@ -868,7 +935,7 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
                                 if (dy > 0) TvKey.DPAD_DOWN else TvKey.DPAD_UP
                             }
                             vm.sendKey(key)
-                            buzz()
+                            if (!buzzed) { buzz(); buzzed = true }
                             // 越过阈值后重置基准点，继续滑动可连续发方向键
                             refX = change.position.x
                             refY = change.position.y
