@@ -1291,9 +1291,14 @@ class TvRepository(
     }
 
     suspend fun sendTouch(event: RcTouchCodec.TouchEvent) {
-        val client = rc ?: return
+        val client = rc
+        if (client == null) {
+            // 旧实现静默 return，触摸板「失效」时完全无法区分是没连上还是帧被电视丢弃
+            Log.w(TAG, "触摸帧丢弃：RC 通道未连接（action=${event.action}）")
+            return
+        }
         runCatching { client.sendTouch(event) }
-            .onFailure { Log.w(TAG, "触摸发送失败：${it.message}") }
+            .onFailure { Log.w(TAG, "触摸发送失败（action=${event.action}）：${it.message}") }
     }
 
     // ------------------------------------------------------------ 应用管理

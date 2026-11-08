@@ -232,7 +232,14 @@ class RcClient(
     }
 
     suspend fun sendTouch(event: RcTouchCodec.TouchEvent) {
-        writeRaw(RcTouchCodec.frame(event))
+        val frame = RcTouchCodec.frame(event)
+        val p = event.pointers.firstOrNull()
+        Log.i(
+            TAG,
+            "→ touch action=${event.action} x=${p?.x} y=${p?.y} " +
+                "down=${event.downTime} event=${event.eventTime} bytes=${frame.size}",
+        )
+        writeRaw(frame)
     }
 
     suspend fun writeRaw(bytes: ByteArray) {

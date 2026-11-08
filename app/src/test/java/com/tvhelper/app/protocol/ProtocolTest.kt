@@ -245,6 +245,30 @@ class ProtocolTest {
         assertEquals(RcTouchCodec.SOURCE_TOUCHSCREEN, tlv.i(7))
     }
 
+    @Test
+    fun touchUpFrameKeepsLastPositionAndUptimeClock() {
+        RcTouchCodec.resetMsgIdForTest(0)
+        val frame = RcTouchCodec.frame(
+            RcTouchCodec.TouchEvent(
+                action = RcTouchCodec.ACTION_UP,
+                // 必须是 uptimeMillis 量级，不是 currentTimeMillis 的 epoch 量级
+                downTime = 1_234_000L,
+                eventTime = 1_234_120L,
+                pointers = listOf(
+                    RcTouchCodec.TouchPointer(x = 320f, y = 180f, pressure = 0f),
+                ),
+            )
+        )
+        val payload = frame.copyOfRange(3, frame.size)
+        val tlv = parseTlv(payload.copyOfRange(7, payload.size), ::touchTlvKind)
+        assertEquals(RcTouchCodec.ACTION_UP, tlv.i(2))
+        assertEquals(320f, tlv.f(0x1B), 0.001f)   // UP 必须保留最后坐标
+        assertEquals(180f, tlv.f(0x17), 0.001f)
+        assertEquals(0f, tlv.f(0x11), 0.001f)     // 抬起的 pressure 为 0
+        assertEquals(1_234_000L, tlv.l(4))
+        assertEquals(1_234_120L, tlv.l(5))
+    }
+
     // ============================================================ UDT 帧
 
     @Test

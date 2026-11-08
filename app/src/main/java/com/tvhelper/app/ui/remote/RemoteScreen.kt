@@ -9,8 +9,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -848,13 +852,21 @@ private fun PowerIcon(tint: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * 触控板：把手指在手机上的绝对位置映射到电视虚拟屏幕，
- * 走 RC type 6 SendTouch（MotionEvent 全量序列化）。
+ * 触控板：把手指在手机上的绝对位置映射到电视虚拟屏幕，走 RC type 6 SendTouch。
+ *
+ * v1.8.35 修复四个导致「完全失效」的问题：
+ * - 时间戳必须是 uptimeMillis（与按键帧一致）；原先用 currentTimeMillis 的 epoch 量级，
+ *   电视端 MotionEvent.obtain 重建后手势会被判为超时/异常丢弃。
+ * - 手写 DOWN/MOVE/UP：detectDragGestures 需越过 touchSlop 才回调，纯点击一帧都不发。
+ * - UP/CANCEL 带最后坐标（原先硬编码 0,0，手指会瞬移到左上角）。
+ * - 所有帧进 ViewModel 串行队列，禁止每帧各起协程导致 UP 先于 DOWN 到达。
  */
 @Composable
 private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, height: Dp = 200.dp) {
     var boxSize by remember { mutableStateOf(Offset(1f, 1f)) }
-    var downTime by remember { mutableStateOf(0L) }
+    // 用 updated state 而非 pointerInput(enabled) 作 key：连接态变化不会打断进行中的手势，
+    // 否则 lambda 重启会导致 UP 丢失、电视端手指一直按着。
+    val enabledNow by rememberUpdatedState(enabled)
 
     fun tvX(x: Float) = (x / boxSize.x.coerceAtLeast(1f)) * VIRTUAL_W
     fun tvY(y: Float) = (y / boxSize.y.coerceAtLeast(1f)) * VIRTUAL_H
@@ -866,40 +878,48 @@ private fun Trackpad(enabled: Boolean, vm: TvViewModel, palette: RemotePalette, 
             .clip(RoundedCornerShape(16.dp))
             .background(palette.keyFill)
             .onSizeChanged { boxSize = Offset(it.width.toFloat(), it.height.toFloat()) }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        downTime = System.currentTimeMillis()
-                        vm.sendTouch(
-                            RcTouchCodec.ACTION_DOWN,
-                            tvX(offset.x), tvY(offset.y),
-                            downTime, System.currentTimeMillis(),
-                        )
-                    },
-                    onDrag = { change, _ ->
-                        val p = change.position
-                        vm.sendTouch(
-                            RcTouchCodec.ACTION_MOVE,
-                            tvX(p.x), tvY(p.y),
-                            downTime, System.currentTimeMillis(),
-                        )
-                    },
-                    onDragEnd = {
-                        vm.sendTouch(
-                            RcTouchCodec.ACTION_UP,
-                            0f, 0f,
-                            downTime, System.currentTimeMillis(),
-                        )
-                    },
-                    onDragCancel = {
-                        vm.sendTouch(
-                            RcTouchCodec.ACTION_CANCEL,
-                            0f, 0f,
-                            downTime, System.currentTimeMillis(),
-                        )
-                    },
-                )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    if (!enabledNow) return@awaitEachGesture
+
+                    val downAt = SystemClock.uptimeMillis()
+                    var last = down.position
+                    var lastMoveAt = downAt
+                    vm.sendTouch(
+                        RcTouchCodec.ACTION_DOWN, tvX(last.x), tvY(last.y), downAt, downAt,
+                    )
+
+                    var sawUp = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        last = change.position
+                        if (!change.pressed) {
+                            change.consume()
+                            sawUp = true
+                            break
+                        }
+                        if (change.positionChangedIgnoreConsumed()) {
+                            change.consume()
+                            val now = SystemClock.uptimeMillis()
+                            // 60fps 拖动节流到 ~60Hz，避免队列积压把 UP 挤到后面
+                            if (now - lastMoveAt >= 16L) {
+                                lastMoveAt = now
+                                vm.sendTouch(
+                                    RcTouchCodec.ACTION_MOVE, tvX(last.x), tvY(last.y), downAt, now,
+                                )
+                            }
+                        }
+                    }
+
+                    val now = SystemClock.uptimeMillis()
+                    vm.sendTouch(
+                        if (sawUp) RcTouchCodec.ACTION_UP else RcTouchCodec.ACTION_CANCEL,
+                        tvX(last.x), tvY(last.y), downAt, now,
+                    )
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

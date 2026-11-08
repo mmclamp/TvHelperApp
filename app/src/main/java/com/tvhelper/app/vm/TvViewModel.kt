@@ -28,6 +28,7 @@ import com.tvhelper.app.protocol.rc.RcTouchCodec
 import com.tvhelper.app.protocol.rc.TvKey
 import com.tvhelper.app.protocol.udt.RemoteApp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -115,7 +116,19 @@ class TvViewModel(
     private val _localIp = MutableStateFlow<String?>(null)
     val localIp: StateFlow<String?> = _localIp.asStateFlow()
 
+    /**
+     * 触摸帧串行队列：DOWN/MOVE/UP 必须严格按序写入 RC 通道。
+     * 原实现每个回调各起一个 viewModelScope.launch，协程并发调度会让 UP 先于 DOWN 落地，
+     * 电视端收到「没有按下的抬起」会丢弃整个手势。
+     */
+    private val touchFrames = Channel<RcTouchCodec.TouchEvent>(Channel.UNLIMITED)
+
     init {
+        viewModelScope.launch {
+            while (isActive) {
+                repo.sendTouch(touchFrames.receive())
+            }
+        }
         viewModelScope.launch {
             repo.notices.collect { _message.value = it }
         }
@@ -379,16 +392,20 @@ class TvViewModel(
     }
 
     fun sendTouch(action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
-        viewModelScope.launch {
-            repo.sendTouch(
-                RcTouchCodec.TouchEvent(
-                    action = action,
-                    downTime = downTime,
-                    eventTime = eventTime,
-                    pointers = listOf(RcTouchCodec.TouchPointer(x = x, y = y)),
-                )
+        val released = action == RcTouchCodec.ACTION_UP || action == RcTouchCodec.ACTION_CANCEL
+        touchFrames.trySend(
+            RcTouchCodec.TouchEvent(
+                action = action,
+                downTime = downTime,
+                eventTime = eventTime,
+                // ACTION_UP/CANCEL 的 pressure 必须为 0，且保留最后坐标（不能瞬移到 0,0）
+                pointers = listOf(
+                    RcTouchCodec.TouchPointer(
+                        x = x, y = y, pressure = if (released) 0f else 1f,
+                    ),
+                ),
             )
-        }
+        )
     }
 
     // ---------------- 应用管理
