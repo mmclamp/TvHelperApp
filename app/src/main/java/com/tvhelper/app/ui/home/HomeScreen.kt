@@ -175,7 +175,7 @@ fun HomeScreen(vm: TvViewModel, onGoConnect: () -> Unit, onGoInstall: () -> Unit
                     Text(
                         "应用管理需要 UDT 通道（6093）—— 当前未连通，无法读取或打开应用。",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TvColors.warn,
+                        color = TvColors.warnText(),
                     )
                 }
             }
@@ -378,10 +378,13 @@ private fun DeviceStatusCard(
             .clip(shape)
             .background(
                 if (connected) {
+                    // HIG accessibility：卡片上所有文字为白色，原渐变末端 #35C6E8 对比度仅 2.02:1。
+                    // 两端改用白字 ≥4.5:1 的深蓝→深青（#1257A8 7.11:1 / #0A6B8A 6.03:1），
+                    // 保留「蓝→青」方向语义但不牺牲可读性。
                     Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.primary,
-                            Color(0xFF35C6E8),
+                            Color(0xFF1257A8),
+                            Color(0xFF0A6B8A),
                         )
                     )
                 } else {
@@ -451,9 +454,22 @@ private fun DeviceStatusCard(
                     HeroChip("遥控", connection.rcConnected)
                     HeroChip("应用", connection.udtConnected)
                     HeroChip("加密", connection.encrypted)
-                connection.lastHeartbeatAt.takeIf { it > 0 }?.let {
-                    HeroChip("心跳", true, value = remember(tick) { formatTime(it) })
+                    connection.lastHeartbeatAt.takeIf { it > 0 }?.let {
+                        HeroChip("心跳", true, value = remember(tick) { formatTime(it) })
+                    }
                 }
+                // HIG color：状态不能只靠圆点颜色传达，补一行可读文字说明各通道状态。
+                if (!connection.rcConnected || !connection.udtConnected) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        buildString {
+                            append("部分功能不可用：")
+                            if (!connection.rcConnected) append("遥控未连通 ")
+                            if (!connection.udtConnected) append("应用管理未连通")
+                        }.trim(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
                 }
                 if (com.tvhelper.app.BuildConfig.DEBUG) {
                     connection.tvProtocolVersion?.let {

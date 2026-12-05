@@ -162,7 +162,7 @@ fun ConnectScreen(vm: TvViewModel) {
                         Text(
                             connection.message ?: "",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (connection.phase == ConnectionPhase.FAILED) TvColors.danger
+                            color = if (connection.phase == ConnectionPhase.FAILED) TvColors.dangerText()
                             else MaterialTheme.colorScheme.onSurface,
                         )
                     }

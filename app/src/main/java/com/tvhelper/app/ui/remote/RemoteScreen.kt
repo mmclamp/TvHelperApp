@@ -107,7 +107,9 @@ private fun remotePalette(): RemotePalette {
         okFill = Color(0xFF3C3C42),
         okGlyph = Color(0xFFF4F4F6),
         label = Color(0xFF8A8A90),
-        sub = Color(0xFF5A5A60),
+        // HIG accessibility：原 #5A5A60 on #161618 仅 2.64:1（文字需 4.5:1）。
+        // 提到 #9A9AA0 后为 6.46:1，仍保持次要层级（低于 keyGlyph 12.71:1）。
+        sub = Color(0xFF9A9AA0),
         hairline = Color(0xFF3A3A40),
     ) else RemotePalette(
         bg = Color(0xFFF1F1F4),
@@ -118,7 +120,8 @@ private fun remotePalette(): RemotePalette {
         okFill = Color(0xFFD2D2D8),
         okGlyph = Color(0xFF161618),
         label = Color(0xFF6A6A70),
-        sub = Color(0xFF9A9AA0),
+        // 原 #9A9AA0 on 白仅 2.80:1；#6A6A70 为 5.37:1。
+        sub = Color(0xFF6A6A70),
         hairline = Color(0xFFD8D8DD),
     )
 }
@@ -250,15 +253,21 @@ private fun RemoteHeader(connection: ConnectionState, palette: RemotePalette, on
         )
         // 未连接时的行动指引收进标题栏，不再占独立一行（单屏布局）
         if (onGoConnect != null) {
-            Text(
-                "去连接",
-                style = MaterialTheme.typography.labelSmall,
-                color = TvColors.danger,
+            Box(
                 modifier = Modifier
+                    // HIG accessibility：可点目标至少 44×44pt。原来文字+小 padding 只有约 22dp 高。
+                    .height(44.dp)
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onGoConnect)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "去连接",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TvColors.dangerText(),
+                )
+            }
             Spacer(Modifier.width(8.dp))
         }
         // 连接状态胶囊：在线绿 / 离线灰
@@ -310,7 +319,8 @@ private fun ModeChip(text: String, selected: Boolean, onClick: () -> Unit, palet
             .clip(RoundedCornerShape(50))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 5.dp),
+            // HIG accessibility：原 vertical 5dp + labelMedium 约 26dp，低于 44pt 目标。
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = fg, fontWeight = FontWeight.Medium)

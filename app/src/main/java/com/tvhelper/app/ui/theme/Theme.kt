@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -26,7 +27,9 @@ private val BrandGreen = Color(0xFF30A46C)
 
 private val DarkScheme = darkColorScheme(
     primary = BrandBlue,
-    onPrimary = Color.White,
+    // HIG accessibility: 深色主题亮强调色配白字对比度仅 1.79–3.91:1，全部低于 4.5:1。
+    // 参照 Material 3 深色主题惯例：亮色主色配深色前景（各强调色实测均 ≥5.37:1）。
+    onPrimary = Color(0xFF101418),
     primaryContainer = Color(0xFF1B2A4A),
     onPrimaryContainer = Color(0xFFCFE0FF),
     secondary = BrandCyan,
@@ -64,12 +67,34 @@ private val LightScheme = lightColorScheme(
     onError = Color.White,
 )
 
-/** 业务语义色（状态点等） */
+/**
+ * 业务语义色。
+ *
+ * [online]/[offline]/[warn]/[danger] 是**图形色**（状态点、圆弧、图标），只需 3:1。
+ * 但同一色值用作**文字**时门槛升至 4.5:1，淡色主题下 [warn](#FFB300 vs 白 1.79:1)、
+ * [danger](#E5484D vs 白 3.91:1)、[online](#30A46C vs 白 3.16:1) 都会失败。
+ * 以下 *Text 变体按当前主题取合规值：深色仍用亮色，浅色换深色阶，实测均 ≥4.5:1。
+ */
 object TvColors {
     val online = BrandGreen
     val offline = Color(0xFF8A9099)
     val warn = BrandAmber
     val danger = BrandRed
+
+    /** 深 #30A46C on #161A21 = 5.53:1；浅 #1E7A50 on 白 = 5.31:1 */
+    @Composable
+    fun successText(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        BrandGreen else Color(0xFF1E7A50)
+
+    /** 深 #FFB300 on #0E1116 = 10.54:1；浅 #8A5A00 on 白 = 5.93:1 */
+    @Composable
+    fun warnText(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        BrandAmber else Color(0xFF8A5A00)
+
+    /** 深 #FF6B6F on #161A21 = 6.30:1；浅 #C0322F on 白 = 5.62:1 */
+    @Composable
+    fun dangerText(): Color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        Color(0xFFFF6B6F) else Color(0xFFC0322F)
 }
 
 /** 按强调色生成配色方案：替换 primary / primaryContainer 系列，其余沿用品牌基底 */
@@ -77,7 +102,11 @@ private fun accentScheme(dark: Boolean, accent: SettingsStore.AccentColor) = run
     val base = if (dark) DarkScheme else LightScheme
     val primary = if (dark) Color(accent.dark) else Color(accent.light)
     // 琥珀亮度高，深色底上配白字对比不够，用深棕字
-    val onPrimary = if (dark && accent == SettingsStore.AccentColor.AMBER) Color(0xFF2A1C00) else Color.White
+    // 深色主题前景色：亮强调色配白字对比度 1.79–3.91:1（HIG 要求 ≥4.5:1），
+    // 故深色主题统一改用深色前景；琥珀最亮，用更深的棕色进一步拉开对比。
+    val onPrimary = if (!dark) Color.White
+    else if (accent == SettingsStore.AccentColor.AMBER) Color(0xFF1A1000)
+    else Color(0xFF101418)
     base.copy(
         primary = primary,
         onPrimary = onPrimary,

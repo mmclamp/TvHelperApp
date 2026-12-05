@@ -89,9 +89,9 @@ fun InstallScreen(vm: TvViewModel) {
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            if (udtReady) "UDT 6093 可用" else "UDT 不可用",
+                            if (udtReady) "应用通道已就绪" else "应用通道未连接",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (udtReady) MaterialTheme.colorScheme.onSurfaceVariant else TvColors.warn,
+                            color = if (udtReady) MaterialTheme.colorScheme.onSurfaceVariant else TvColors.warnText(),
                         )
                     }
                 }
@@ -169,9 +169,9 @@ fun InstallScreen(vm: TvViewModel) {
                     if (!udtReady && pickedUri != null) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "UDT 通道未连通，无法推送安装。请回到首页确认 6093 端口状态。",
+                            "应用通道未连接，无法推送安装。请回到首页确认连接状态。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TvColors.warn,
+                            color = TvColors.warnText(),
                         )
                     }
                 }
@@ -250,7 +250,7 @@ private fun InstallProgressCard(state: InstallState) {
                     "下载完成，等待电视确认",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TvColors.warn,
+                    color = TvColors.warnText(),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -267,7 +267,7 @@ private fun InstallProgressCard(state: InstallState) {
                     "已完成",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TvColors.online,
+                    color = TvColors.successText(),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -281,10 +281,10 @@ private fun InstallProgressCard(state: InstallState) {
         is InstallState.Failed -> TvCard {
             Column {
                 Text(
-                    "失败",
+                    "安装失败",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TvColors.danger,
+                    color = TvColors.dangerText(),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(

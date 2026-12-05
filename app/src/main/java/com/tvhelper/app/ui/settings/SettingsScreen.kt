@@ -158,7 +158,7 @@ private fun AccentPicker(
             val isSel = selected == c
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Color(c.dark))
                     .border(
@@ -167,14 +167,22 @@ private fun AccentPicker(
                         else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                         shape = CircleShape,
                     )
-                    .clickable { onSelect(c) },
+                    // HIG accessibility：每个色块都要有标签（含未选中态），
+                    // 勾号仅在选中时出现，原实现下未选中色块对 TalkBack 无声。
+                    .clickable(
+                        onClickLabel = if (isSel) "${c.label}，已选中" else "选择${c.label}",
+                    ) { onSelect(c) },
                 contentAlignment = Alignment.Center,
             ) {
                 if (isSel) {
                     Icon(
                         Icons.Default.Check,
-                        contentDescription = c.label,
-                        tint = Color.White,
+                        contentDescription = null,
+                        // 白勾在部分亮色强调色上对比不足，改用与色块强反差的固定深色描边底。
+                        tint = if (c == SettingsStore.AccentColor.BLUE ||
+                            c == SettingsStore.AccentColor.CYAN ||
+                            c == SettingsStore.AccentColor.GREEN) Color.White
+                        else Color(0xFF101418),
                         modifier = Modifier.size(18.dp),
                     )
                 }
