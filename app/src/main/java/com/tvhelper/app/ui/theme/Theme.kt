@@ -9,7 +9,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -17,6 +19,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.tvhelper.app.data.SettingsStore
+
+/**
+ * 当前生效的深浅色模式，由 [TvHelperTheme] 按「设置项 > 跟随系统」解析后提供。
+ *
+ * 局部自定义调色板（如遥控页的 [com.tvhelper.app.ui.remote.RemoteScreen]）不依赖
+ * MaterialTheme 色阶，但必须读取同一份解析结果；若各自调用 isSystemInDarkTheme()，
+ * App 内切换主题时会出现「其它页面已变、遥控页仍停留旧模式」的失同步。
+ */
+val LocalTvDarkTheme = compositionLocalOf { false }
 
 // 品牌主色：深蓝 + 青（呼应电视屏幕与遥控器）
 private val BrandBlue = Color(0xFF3D7EFF)
@@ -139,5 +150,7 @@ fun TvHelperTheme(
         }
     }
 
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    CompositionLocalProvider(LocalTvDarkTheme provides darkTheme) {
+        MaterialTheme(colorScheme = colorScheme, content = content)
+    }
 }

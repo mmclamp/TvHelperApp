@@ -15,7 +15,6 @@ import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +68,7 @@ import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.RoundButton
 import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.ui.theme.LocalTvDarkTheme
 import com.tvhelper.app.ui.theme.TvColors
 import com.tvhelper.app.vm.TvViewModel
 import kotlin.math.abs
@@ -80,7 +80,8 @@ private const val GESTURE_THRESHOLD_RATIO = 0.16f
 
 /**
  * 遥控界面本地调色板：对标小米/Redmi 极简暗色遥控——纯黑画布、悬浮深灰面板、
- * 中性灰圆形按键、唯一的红（电源/危险）与品牌蓝（播放键）点缀。明暗自适应。
+ * 中性灰圆形按键、唯一的红（电源/危险）与品牌蓝（播放键）点缀。
+ * 明暗跟随 App 主题设置（设置项优先，SYSTEM 时才取系统值），与其余页面保持同步。
  */
 private data class RemotePalette(
     val bg: Color,
@@ -97,7 +98,7 @@ private data class RemotePalette(
 
 @Composable
 private fun remotePalette(): RemotePalette {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalTvDarkTheme.current
     return if (dark) RemotePalette(
         bg = Color(0xFF000000),
         panel = Color(0xFF161618),
