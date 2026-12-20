@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.RoundButton
 import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.ui.common.glassBorderColor
 import com.tvhelper.app.data.SettingsStore
 import com.tvhelper.app.ui.theme.LocalSkin
 import com.tvhelper.app.ui.theme.LocalTvDarkTheme
@@ -328,9 +330,11 @@ private fun ModeToggle(
     onPad: () -> Unit,
     palette: RemotePalette,
 ) {
+    val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
     Surface(
         shape = RoundedCornerShape(50),
-        color = palette.keyFill.copy(alpha = 0.55f),
+        color = palette.keyFill.copy(alpha = if (glass) 0.42f else 0.55f),
+        border = if (glass) BorderStroke(0.5.dp, glassBorderColor()) else null,
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -344,13 +348,34 @@ private fun ModeToggle(
 
 @Composable
 private fun ModeChip(text: String, selected: Boolean, onClick: () -> Unit, palette: RemotePalette) {
-    val bg = if (selected) palette.okFill else Color.Transparent
-    val fg = if (selected) palette.okGlyph else palette.label
+    // 玻璃风格联动：选中态用强调色半透明胶囊 + 细亮描边，与底部导航高亮同语言；
+    // 经典模式保持原中性配色
+    val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
+    val dark = LocalTvDarkTheme.current
+    val bg = when {
+        selected && glass -> MaterialTheme.colorScheme.primary
+            .copy(alpha = if (dark) 0.30f else 0.20f)
+        selected -> palette.okFill
+        else -> Color.Transparent
+    }
+    val fg = when {
+        selected && glass -> MaterialTheme.colorScheme.primary
+        selected -> palette.okGlyph
+        else -> palette.label
+    }
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .clickable(onClick = onClick)
+            .then(
+                if (selected && glass) Modifier.border(0.5.dp, glassBorderColor(), RoundedCornerShape(50))
+                else Modifier
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
             // HIG accessibility：原 vertical 5dp + labelMedium 约 26dp，低于 44pt 目标。
             .padding(horizontal = 20.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center,

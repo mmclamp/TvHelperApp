@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -48,6 +50,10 @@ import com.tvhelper.app.BuildConfig
 import com.tvhelper.app.data.SettingsStore
 import com.tvhelper.app.log.FileLogger
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.ui.common.glassBorderColor
+import com.tvhelper.app.ui.common.glassSurfaceColor
+import com.tvhelper.app.ui.theme.LocalSkin
+import com.tvhelper.app.ui.theme.LocalTvDarkTheme
 import com.tvhelper.app.vm.TvViewModel
 
 /** 设置页：外观（深浅色）+ 连接（自动连接） */
@@ -78,10 +84,10 @@ fun SettingsScreen(vm: TvViewModel) {
                 Text("深浅色模式", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsStore.ThemeMode.entries.forEach { mode ->
-                        FilterChip(
+                        GlassFilterChip(
                             selected = themeMode == mode,
                             onClick = { vm.setThemeMode(mode) },
-                            label = { Text(mode.label) },
+                            label = mode.label,
                         )
                     }
                 }
@@ -90,10 +96,10 @@ fun SettingsScreen(vm: TvViewModel) {
                 Text("外观风格", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsStore.Skin.entries.forEach { s ->
-                        FilterChip(
+                        GlassFilterChip(
                             selected = skin == s,
                             onClick = { vm.setSkin(s) },
-                            label = { Text(s.label) },
+                            label = s.label,
                         )
                     }
                 }
@@ -167,6 +173,34 @@ private fun LogRow() {
     SettingRow("运行日志", sizeText)
 }
 
+/**
+ * 外观感知的选择 chip：玻璃风格下半透明底 + 细亮描边 + 强调色选中胶囊
+ * （与底部导航 / 遥控页切换同视觉语言）；经典模式保持 Material3 默认 FilterChip。
+ */
+@Composable
+private fun GlassFilterChip(selected: Boolean, onClick: () -> Unit, label: String) {
+    val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
+    if (!glass) {
+        FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
+        return
+    }
+    val dark = LocalTvDarkTheme.current
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = RoundedCornerShape(50),
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = glassSurfaceColor() ?: Color.Transparent,
+            selectedContainerColor = MaterialTheme.colorScheme.primary
+                .copy(alpha = if (dark) 0.30f else 0.20f),
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedLabelColor = MaterialTheme.colorScheme.primary,
+        ),
+        border = BorderStroke(0.5.dp, glassBorderColor()),
+    )
+}
+
 /** 强调色色板：圆形色块，选中画勾 + 描边；固定单行，放不下横向滑动 */
 @Composable
 private fun AccentPicker(
@@ -176,6 +210,7 @@ private fun AccentPicker(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(SettingsStore.AccentColor.entries) { c ->
             val isSel = selected == c
+            val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -183,8 +218,11 @@ private fun AccentPicker(
                     .background(Color(c.dark))
                     .border(
                         width = if (isSel) 2.5.dp else 1.dp,
-                        color = if (isSel) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        color = when {
+                            isSel -> MaterialTheme.colorScheme.onSurface
+                            glass -> glassBorderColor()
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                        },
                         shape = CircleShape,
                     )
                     // HIG accessibility：每个色块都要有标签（含未选中态），
