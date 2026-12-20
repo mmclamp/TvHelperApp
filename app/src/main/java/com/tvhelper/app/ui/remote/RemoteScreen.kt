@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +69,8 @@ import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.RoundButton
 import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.data.SettingsStore
+import com.tvhelper.app.ui.theme.LocalSkin
 import com.tvhelper.app.ui.theme.LocalTvDarkTheme
 import com.tvhelper.app.ui.theme.TvColors
 import com.tvhelper.app.vm.TvViewModel
@@ -99,7 +102,8 @@ private data class RemotePalette(
 @Composable
 private fun remotePalette(): RemotePalette {
     val dark = LocalTvDarkTheme.current
-    return if (dark) RemotePalette(
+    val skin = LocalSkin.current
+    val base = if (dark) RemotePalette(
         bg = Color(0xFF000000),
         panel = Color(0xFF161618),
         keyFill = Color(0xFF2A2A2E),
@@ -125,6 +129,25 @@ private fun remotePalette(): RemotePalette {
         sub = Color(0xFF6A6A70),
         hairline = Color(0xFFD8D8DD),
     )
+    // 玻璃风格联动：画布透明（透出 TvBackdrop 光斑景深），面板/按键半透明化；
+    // 字形（keyGlyph/okGlyph）与文字色（label/sub）保持不透明，对比度不受透底影响。
+    return when (skin) {
+        SettingsStore.Skin.CLASSIC -> base
+        SettingsStore.Skin.MIUIX -> base.copy(
+            bg = Color.Transparent,
+            panel = (if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.62f),
+            keyFill = base.keyFill.copy(alpha = if (dark) 0.55f else 0.62f),
+            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.74f else 0.80f),
+            okFill = base.okFill.copy(alpha = if (dark) 0.74f else 0.80f),
+        )
+        SettingsStore.Skin.LIQUID_GLASS -> base.copy(
+            bg = Color.Transparent,
+            panel = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.42f),
+            keyFill = base.keyFill.copy(alpha = if (dark) 0.38f else 0.50f),
+            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.58f else 0.68f),
+            okFill = base.okFill.copy(alpha = if (dark) 0.55f else 0.66f),
+        )
+    }
 }
 
 @Composable
@@ -136,6 +159,9 @@ fun RemoteScreen(vm: TvViewModel, onGoConnect: () -> Unit = {}) {
     val connected = connection.isConnected
     // 单电源按钮不依赖连接/屏幕状态：分流下沉到仓库层 power()，按钮始终可用（对齐原版）
     val palette = remotePalette()
+    val skin = LocalSkin.current
+    val liquid = skin == SettingsStore.Skin.LIQUID_GLASS
+    val glass = skin != SettingsStore.Skin.CLASSIC
     var trackpadMode by remember { mutableStateOf(false) }
 
     // 电源键冷却状态收敛在 PowerButton 内部：倒计时遮罩只盖按钮本身，不再弹窗 / 全屏压暗。
@@ -154,8 +180,13 @@ fun RemoteScreen(vm: TvViewModel, onGoConnect: () -> Unit = {}) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(if (liquid) 28.dp else 24.dp),
                 color = palette.panel,
+                border = if (glass) BorderStroke(
+                    if (liquid) 1.dp else 0.5.dp,
+                    if (LocalTvDarkTheme.current) Color.White.copy(alpha = if (liquid) 0.22f else 0.14f)
+                    else Color.White.copy(alpha = if (liquid) 0.65f else 0.55f),
+                ) else null,
             ) {
                 Column(
                     Modifier
