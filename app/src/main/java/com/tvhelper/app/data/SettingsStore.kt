@@ -51,7 +51,7 @@ class SettingsStore(private val context: Context) {
      * 外观风格（叠加在深浅色之上的质感层）：
      * - CLASSIC：经典实色 Material3
      * - MIUIX：澎湃 M3 玻璃（半透明容器 + 细亮描边 + 大圆角）
-     * - LIQUID_GLASS：iOS 液态玻璃模拟（更高通透度 + 斜向高光，参考 LSPosed Manager 思路）
+     * - LIQUID_GLASS：iOS 液态玻璃模拟（更高通透度 + 斜向高光）
      */
     enum class Skin(val label: String) {
         CLASSIC("经典"),

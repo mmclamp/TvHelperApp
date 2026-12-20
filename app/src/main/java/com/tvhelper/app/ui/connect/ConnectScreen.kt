@@ -219,7 +219,7 @@ fun ConnectScreen(vm: TvViewModel) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "本应用复刻的是小米电视助手（多看 AirKan / milink UDT）协议，仅支持小米 / 红米 MIUI TV 及同协议电视。\n" +
+                        "支持小米 / 红米 MIUI TV 及同协议电视（AirKan / milink UDT）。\n" +
                             "若电视固件要求加密通道（协议版本高于 0x01000200），按键可能无效 —— 连接后会在设备页给出提示。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

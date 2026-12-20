@@ -101,7 +101,7 @@ fun SettingsScreen(vm: TvViewModel) {
                     when (skin) {
                         SettingsStore.Skin.CLASSIC -> "经典实色卡片，兼容性最好"
                         SettingsStore.Skin.MIUIX -> "半透明容器 + 细亮描边 + 大圆角，澎湃 M3 玻璃质感"
-                        SettingsStore.Skin.LIQUID_GLASS -> "更通透 + 斜向高光，模拟 iOS 液态玻璃（参考 LSPosed Manager）"
+                        SettingsStore.Skin.LIQUID_GLASS -> "更通透 + 斜向高光，模拟 iOS 液态玻璃"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

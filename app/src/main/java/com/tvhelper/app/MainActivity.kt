@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -31,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -119,14 +121,20 @@ private fun AppRoot() {
     }
 
     TvHelperTheme(darkTheme = darkTheme, accent = accent, skin = skin) {
-        // 玻璃风格：底层先铺背景光斑，Scaffold 透明化，半透明卡片/导航栏才能透出景深
+        // 玻璃风格：底层先铺背景光斑，Scaffold 透明化，半透明卡片/导航栏才能透出景深。
+        // 注意：Scaffold 透明后 contentColorFor(Transparent) 解析不出前景色，
+        // 文字会回退成继承的黑色（深色模式下看不见），必须显式提供 onBackground。
         Box(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
             TvBackdrop()
-            AppContent(vm, glassSkin = skin != SettingsStore.Skin.CLASSIC)
+            CompositionLocalProvider(
+                LocalContentColor provides MaterialTheme.colorScheme.onBackground
+            ) {
+                AppContent(vm, glassSkin = skin != SettingsStore.Skin.CLASSIC)
+            }
         }
     }
     PairingDialog(vm)

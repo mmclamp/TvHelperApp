@@ -136,16 +136,16 @@ private fun remotePalette(): RemotePalette {
         SettingsStore.Skin.MIUIX -> base.copy(
             bg = Color.Transparent,
             panel = (if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.62f),
-            keyFill = base.keyFill.copy(alpha = if (dark) 0.55f else 0.62f),
-            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.74f else 0.80f),
-            okFill = base.okFill.copy(alpha = if (dark) 0.74f else 0.80f),
+            keyFill = base.keyFill.copy(alpha = if (dark) 0.55f else 0.70f),
+            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.74f else 0.86f),
+            okFill = base.okFill.copy(alpha = if (dark) 0.74f else 0.86f),
         )
         SettingsStore.Skin.LIQUID_GLASS -> base.copy(
             bg = Color.Transparent,
             panel = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.42f),
-            keyFill = base.keyFill.copy(alpha = if (dark) 0.38f else 0.50f),
-            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.58f else 0.68f),
-            okFill = base.okFill.copy(alpha = if (dark) 0.55f else 0.66f),
+            keyFill = base.keyFill.copy(alpha = if (dark) 0.38f else 0.55f),
+            keyFillPressed = base.keyFillPressed.copy(alpha = if (dark) 0.58f else 0.72f),
+            okFill = base.okFill.copy(alpha = if (dark) 0.55f else 0.70f),
         )
     }
 }
@@ -185,7 +185,7 @@ fun RemoteScreen(vm: TvViewModel, onGoConnect: () -> Unit = {}) {
                 border = if (glass) BorderStroke(
                     if (liquid) 1.dp else 0.5.dp,
                     if (LocalTvDarkTheme.current) Color.White.copy(alpha = if (liquid) 0.22f else 0.14f)
-                    else Color.White.copy(alpha = if (liquid) 0.65f else 0.55f),
+                    else Color(0xFF1F2937).copy(alpha = if (liquid) 0.18f else 0.12f),
                 ) else null,
             ) {
                 Column(
