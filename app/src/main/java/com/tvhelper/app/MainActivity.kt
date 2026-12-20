@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,6 +58,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -186,6 +189,10 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
 
+    // 系统返回键：非首页 tab（安装页由首页进入，不在底部栏）一律返回首页，
+    // 而不是直接退出应用
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+
     // Notice → Toast（一次性消费）
     val message by vm.message.collectAsState()
     LaunchedEffect(message) {
@@ -235,8 +242,16 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
         }
     }
 
-    // 底部导航统一走胶囊条（经典风格只是样式不同），弹簧切换动效两种风格都有。
-    // 玻璃模式额外启用真实毛玻璃管线：
+    if (!glassSkin) {
+        // 经典风格：M3 通栏底部导航 + 弹簧滑动指示器（不用悬浮胶囊）
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = { ClassicNavBar(current = tab, onSelect = { tab = it }) }
+        ) { inner -> tabs(inner) }
+        return
+    }
+
+    // 玻璃模式：真实毛玻璃管线（对齐 miuix LayerBackdrop 的实现机制）——
     // 1) 根捕获层把导航栏以外的内容记录进 GraphicsLayer；
     // 2) 胶囊内平移重绘捕获层 + BlurEffect 模糊 + 主题色 scrim；
     // 3) 导航栏放在捕获层之外，避免自采样反馈（bar 的像素不会进入自己的背景）。
@@ -275,30 +290,110 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
             current = tab,
             onSelect = { tab = it },
             backdrop = backdropLayer,
-            classic = !glassSkin,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
 /**
- * 悬浮胶囊底部导航（弹簧滑动动效两种风格共用）。
+ * 经典风格底部导航：M3 通栏形态（surfaceContainer 底、64x32 胶囊指示器、
+ * 图标 + 标签两行），指示器随选中项 spring 平移（与玻璃胶囊同一动效手感）。
+ */
+@Composable
+private fun ClassicNavBar(current: Tab, onSelect: (Tab) -> Unit) {
+    val tabs = Tab.entries.filter { it.showInBar }
+    var rowW by remember { mutableStateOf(0f) }
+    val itemW = if (tabs.isEmpty()) 0f else rowW / tabs.size
+    val sel = tabs.indexOf(current).coerceAtLeast(0)
+    val slidePx by animateFloatAsState(
+        targetValue = sel * itemW,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 340f),
+        label = "classicSlide",
+    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(80.dp)
+                .onGloballyPositioned { rowW = it.size.width.toFloat() }
+        ) {
+            // 滑动指示器：64x32dp 胶囊，位置与 item 内图标区对齐（顶部 8dp）
+            if (rowW > 0f && itemW > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = with(LocalDensity.current) {
+                                (slidePx + (itemW - 64.dp.toPx()) / 2).toDp()
+                            },
+                            y = 8.dp,
+                        )
+                        .size(width = 64.dp, height = 32.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                )
+            }
+            Row(Modifier.fillMaxSize()) {
+                tabs.forEach { t ->
+                    val selected = t == current
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(t) }
+                            .padding(top = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(width = 64.dp, height = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                t.icon,
+                                contentDescription = t.label,
+                                modifier = Modifier.size(24.dp),
+                                tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            t.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 玻璃风格的悬浮胶囊底部导航（真实毛玻璃版）。
  *
- * 玻璃模式：真实毛玻璃——捕获层平移重绘（RenderEffect BlurEffect 模糊）+ scrim
- * （模糊开启 0.4 alpha，参考实现同款）；API < 31 无 RenderEffect：跳过模糊层、
- * scrim 加深到 0.72 自动降级。经典模式：不透明 surface 底色 + outline 描边，
- * 不做重绘模糊。
+ * 配方对齐逆向结论（LSPosed FloatingBottomBar / miuix LayerBackdrop）：
+ * - 悬浮布局：start/end 28dp、bottom 8dp + 导航栏安全区，胶囊高 56dp；
+ * - 背景 = 捕获层平移重绘（RenderEffect BlurEffect 模糊）+ scrim（模糊开启 0.4 alpha）；
+ * - API < 31 无 RenderEffect：跳过模糊层，scrim 加深到 0.72 保证可读（自动降级）；
+ * - 细亮描边 + 弹簧滑动高亮。
  */
 @Composable
 private fun GlassBottomBar(
     current: Tab,
     onSelect: (Tab) -> Unit,
     backdrop: GraphicsLayer,
-    classic: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalTvDarkTheme.current
-    val hasBlur = !classic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val hasBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurPx = with(LocalDensity.current) { 14.dp.toPx() }
     var origin by remember { mutableStateOf(Offset.Zero) }
 
@@ -329,37 +424,31 @@ private fun GlassBottomBar(
                 .clip(RoundedCornerShape(50))
                 .border(
                     0.5.dp,
-                    if (classic) MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
-                    else if (dark) Color.White.copy(alpha = 0.14f)
+                    if (dark) Color.White.copy(alpha = 0.14f)
                     else Color(0xFF1F2937).copy(alpha = 0.12f),
                     RoundedCornerShape(50),
                 )
         ) {
-            if (classic) {
-                // 经典模式：不透明 surface 底，不做重绘模糊
-                Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface))
-            } else {
-                // 1. 毛玻璃层：把捕获层按 -origin 平移，让「胶囊背后的世界」落进胶囊
-                if (hasBlur) {
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .graphicsLayer { renderEffect = BlurEffect(blurPx, blurPx) }
-                            .drawBehind {
-                                translate(-origin.x, -origin.y) { drawLayer(backdrop) }
-                            }
-                    )
-                }
-                // 2. scrim：主题色薄纱，模糊开启时 0.4（参考实现同款），无模糊加深兜底
+            // 1. 毛玻璃层：把捕获层按 -origin 平移，让「胶囊背后的世界」落进胶囊
+            if (hasBlur) {
                 Box(
                     Modifier
                         .matchParentSize()
-                        .background(
-                            (if (dark) Color(0xFF141820) else Color.White)
-                                .copy(alpha = if (hasBlur) 0.40f else 0.72f)
-                        )
+                        .graphicsLayer { renderEffect = BlurEffect(blurPx, blurPx) }
+                        .drawBehind {
+                            translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+                        }
                 )
             }
+            // 2. scrim：主题色薄纱，模糊开启时 0.4（参考实现同款），无模糊加深兜底
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        (if (dark) Color(0xFF141820) else Color.White)
+                            .copy(alpha = if (hasBlur) 0.40f else 0.72f)
+                    )
+            )
             // 3. 滑动高亮胶囊：跟随选中项 spring 平移（带回弹过冲）
             if (rowWidthPx > 0f && barTabs.isNotEmpty()) {
                 Box(

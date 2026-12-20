@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -91,25 +92,30 @@ private fun GlassCardContainer(
     val dark = LocalTvDarkTheme.current
     val liquid = skin == SettingsStore.Skin.LIQUID_GLASS
 
-    val shape = RoundedCornerShape(if (liquid) 28.dp else 24.dp)
-    // 底色：白玻璃 / 暗玻璃，液态玻璃更通透
+    // 澎湃玻璃 = 柔和磨砂：底色更实、白描边、高光弱（HyperOS 卡片观感）；
+    // 液态玻璃 = 彩色玻璃：底色掺入强调色（lerp）、强调色 rim 描边、高光强（iOS 26 观感）
+    val shape = RoundedCornerShape(if (liquid) 28.dp else 22.dp)
+    val primary = MaterialTheme.colorScheme.primary
     val base = when {
-        liquid && dark -> Color(0xFF23262C).copy(alpha = 0.40f)
-        liquid -> Color.White.copy(alpha = 0.55f)
-        dark -> Color(0xFF2C3038).copy(alpha = 0.68f)
-        else -> Color.White.copy(alpha = 0.72f)
+        liquid && dark -> lerp(Color(0xFF1B2028), primary, 0.30f).copy(alpha = 0.42f)
+        liquid -> lerp(Color.White, primary, 0.16f).copy(alpha = 0.44f)
+        dark -> Color(0xFF2C3038).copy(alpha = 0.80f)
+        else -> Color.White.copy(alpha = 0.82f)
     }
-    // 斜向高光：模拟玻璃反光；浅色下更亮才有「玻璃面」的立体感
-    val highlightAlpha = if (liquid) (if (dark) 0.18f else 0.42f) else (if (dark) 0.10f else 0.26f)
+    // 斜向高光：模拟玻璃反光；液态玻璃明显更亮
+    val highlightAlpha = if (liquid) (if (dark) 0.22f else 0.50f) else (if (dark) 0.08f else 0.20f)
     val highlight = Brush.linearGradient(
         0f to Color.White.copy(alpha = highlightAlpha),
         0.55f to Color.White.copy(alpha = highlightAlpha * 0.25f),
         1f to Color.Transparent,
     )
-    // 细亮描边：深色用白边增强「玻璃厚度」；浅色下白边会溶进白背景，
-    // 必须换深色调描边（outline 系）才能勾出卡片轮廓
-    val borderColor = if (dark) Color.White.copy(alpha = if (liquid) 0.22f else 0.14f)
-    else MaterialTheme.colorScheme.outline.copy(alpha = if (liquid) 0.32f else 0.25f)
+    // 描边：液态玻璃用强调色 rim（彩色边缘是它最标志性的特征）；
+    // 澎湃玻璃保持白/outline 细描边
+    val borderColor = when {
+        liquid -> primary.copy(alpha = if (dark) 0.55f else 0.40f)
+        dark -> Color.White.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    }
     val borderWidth = if (liquid) 1.dp else 0.5.dp
 
     Box(

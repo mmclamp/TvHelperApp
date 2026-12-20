@@ -39,18 +39,12 @@ fun TvBackdrop(modifier: Modifier = Modifier) {
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
 
-    // 液态玻璃更浓、光斑更多；澎湃玻璃收敛克制。
-    // 浅色模式下背景接近白色，光斑必须更浓才能透出色彩（否则玻璃观感完全不可见）
-    val blobAlpha = if (skin == SettingsStore.Skin.LIQUID_GLASS) {
-        if (dark) 0.34f else 0.32f
-    } else {
-        if (dark) 0.20f else 0.20f
-    }
+    // 两种玻璃拉开差距：澎湃玻璃光斑淡雅克制（磨砂底更实，靠卡片质感说话）；
+    // 液态玻璃光斑浓郁饱满（彩色玻璃底 + rim 描边，背景色彩是主角）
+    val blobAlpha = if (skin == SettingsStore.Skin.LIQUID_GLASS) 0.42f else 0.13f
     val washAlpha = if (skin == SettingsStore.Skin.LIQUID_GLASS) {
-        if (dark) 0.10f else 0.14f
-    } else {
-        if (dark) 0.06f else 0.10f
-    }
+        if (dark) 0.12f else 0.16f
+    } else 0.05f
 
     // RenderEffect 模糊：API 31+；低版本自动降级（渐变本身已柔）
     val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -99,7 +93,8 @@ fun TvBackdrop(modifier: Modifier = Modifier) {
                 )
         )
         if (skin == SettingsStore.Skin.LIQUID_GLASS) {
-            // 第三颗光斑：中部偏右，用强调色系点缀，让「液态」感更强
+            // 液态玻璃专属：第三、第四颗光斑（三色系 + 主色呼应），
+            // 让「液态彩色玻璃」与澎湃磨砂拉开决定性差距
             Box(
                 Modifier
                     .align(Alignment.Center)
@@ -110,6 +105,19 @@ fun TvBackdrop(modifier: Modifier = Modifier) {
                     .background(
                         Brush.radialGradient(
                             listOf(tertiary.copy(alpha = blobAlpha * 0.7f), Color.Transparent)
+                        )
+                    )
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 40.dp, y = (-80).dp)
+                    .size(280.dp)
+                    .then(blurModifier)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(primary.copy(alpha = blobAlpha * 0.6f), Color.Transparent)
                         )
                     )
             )

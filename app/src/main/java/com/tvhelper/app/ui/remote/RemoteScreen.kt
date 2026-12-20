@@ -339,13 +339,21 @@ private fun ModeToggle(
     val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
     val dark = LocalTvDarkTheme.current
     val density = LocalDensity.current
-    // 滑动高亮：与底部导航同款 spring 回弹位移
-    var rowW by remember { mutableStateOf(0f) }
-    val itemW = if (rowW <= 0f) 0f else rowW / 2
-    val slidePx by animateFloatAsState(
-        targetValue = (if (trackpadMode) 1 else 0) * itemW,
+    // 滑动高亮：底色胶囊随选中项 spring 平移（宽度也按实测动画，与底部导航同语言）。
+    // chip 保持 wrap-content 自适应宽度，不能等宽 weight（会把切换区拉满整行）
+    var keyW by remember { mutableStateOf(0f) }
+    var padW by remember { mutableStateOf(0f) }
+    var rowH by remember { mutableStateOf(0f) }
+    val gapPx = with(density) { 4.dp.toPx() }
+    val offPx by animateFloatAsState(
+        targetValue = if (trackpadMode) keyW + gapPx else 0f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 340f),
-        label = "modeSlide",
+        label = "modeSlideOff",
+    )
+    val hiW by animateFloatAsState(
+        targetValue = if (trackpadMode) padW else keyW,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 340f),
+        label = "modeSlideW",
     )
     Surface(
         shape = RoundedCornerShape(50),
@@ -353,14 +361,13 @@ private fun ModeToggle(
         border = if (glass) BorderStroke(0.5.dp, glassBorderColor()) else null,
     ) {
         Box(Modifier.padding(4.dp)) {
-            // 滑动高亮胶囊：背景随选中项 spring 平移，文字固定不动
-            if (rowW > 0f) {
+            if (keyW > 0f && padW > 0f && rowH > 0f) {
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .offset { IntOffset(slidePx.roundToInt(), 0) }
-                        .width(with(density) { itemW.toDp() })
-                        .fillMaxHeight()
+                        .offset { IntOffset(offPx.roundToInt(), 0) }
+                        .width(with(density) { hiW.toDp() })
+                        .height(with(density) { rowH.toDp() })
                         .clip(RoundedCornerShape(50))
                         .background(
                             when {
@@ -377,26 +384,26 @@ private fun ModeToggle(
                 )
             }
             Row(
-                Modifier
-                    .onGloballyPositioned { rowW = it.size.width.toFloat() }
-                    .fillMaxHeight(),
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                Modifier.onGloballyPositioned {
+                    rowH = it.size.height.toFloat()
+                },
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ModeChip(
                     "按键",
                     selected = !trackpadMode,
                     onClick = onKey,
-                    palette = palette,
-                    glass = glass,
-                    modifier = Modifier.weight(1f),
+                    fg = if (!trackpadMode && glass) MaterialTheme.colorScheme.primary else
+                        if (!trackpadMode) palette.okGlyph else palette.label,
+                    onWidth = { keyW = it },
                 )
                 ModeChip(
                     "触控板",
                     selected = trackpadMode,
                     onClick = onPad,
-                    palette = palette,
-                    glass = glass,
-                    modifier = Modifier.weight(1f),
+                    fg = if (trackpadMode && glass) MaterialTheme.colorScheme.primary else
+                        if (trackpadMode) palette.okGlyph else palette.label,
+                    onWidth = { padW = it },
                 )
             }
         }
@@ -408,18 +415,13 @@ private fun ModeChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
-    palette: RemotePalette,
-    glass: Boolean,
-    modifier: Modifier = Modifier,
+    fg: Color,
+    onWidth: (Float) -> Unit,
 ) {
-    // 选中底色由 ModeToggle 的滑动高亮承担，chip 本身只管文字与点击区
-    val fg = when {
-        selected && glass -> MaterialTheme.colorScheme.primary
-        selected -> palette.okGlyph
-        else -> palette.label
-    }
+    // 选中底色由 ModeToggle 的滑动高亮承担，chip 本身只管文字、点击区与宽度上报
     Box(
-        modifier
+        Modifier
+            .onGloballyPositioned { onWidth(it.size.width.toFloat()) }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
