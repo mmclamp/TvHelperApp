@@ -127,6 +127,39 @@ private fun GlassCardContainer(
     }
 }
 
+/**
+ * 玻璃风格下列表容器（应用行 / 快捷块 / 设备卡）的半透明底色。
+ * 经典模式返回 null，调用方回落到不透明 surface。
+ */
+@Composable
+fun glassSurfaceColor(): Color? {
+    val skin = LocalSkin.current
+    if (skin == SettingsStore.Skin.CLASSIC) return null
+    val dark = LocalTvDarkTheme.current
+    val liquid = skin == SettingsStore.Skin.LIQUID_GLASS
+    return when {
+        liquid && dark -> Color(0xFF23262C).copy(alpha = 0.40f)
+        liquid -> Color.White.copy(alpha = 0.55f)
+        dark -> Color(0xFF2C3038).copy(alpha = 0.68f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+}
+
+/** 玻璃容器的细亮描边色（与 GlassCardContainer 同源） */
+@Composable
+fun glassBorderColor(): Color {
+    val dark = LocalTvDarkTheme.current
+    val liquid = LocalSkin.current == SettingsStore.Skin.LIQUID_GLASS
+    return if (dark) Color.White.copy(alpha = if (liquid) 0.22f else 0.14f)
+    else MaterialTheme.colorScheme.outline.copy(alpha = if (liquid) 0.32f else 0.25f)
+}
+
+/** 页面根背景：玻璃模式透明（透出 TvBackdrop 光斑），经典模式实色 */
+@Composable
+fun pageBackground(): Color =
+    if (LocalSkin.current == SettingsStore.Skin.CLASSIC) MaterialTheme.colorScheme.background
+    else Color.Transparent
+
 @Composable
 fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
     Row(

@@ -1,6 +1,7 @@
 package com.tvhelper.app.ui.connect
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -51,6 +52,9 @@ import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.SectionTitle
 import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.ui.common.glassBorderColor
+import com.tvhelper.app.ui.common.glassSurfaceColor
+import com.tvhelper.app.ui.common.pageBackground
 import com.tvhelper.app.ui.theme.TvColors
 import com.tvhelper.app.vm.TvViewModel
 
@@ -71,7 +75,7 @@ fun ConnectScreen(vm: TvViewModel) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(pageBackground()),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -303,8 +307,11 @@ private fun DeviceRow(
                 onLongClick = onLongClick,
             ),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        color = glassSurfaceColor() ?: MaterialTheme.colorScheme.surface,
+        tonalElevation = if (glassSurfaceColor() == null) 1.dp else 0.dp,
+        border = glassSurfaceColor()?.let {
+            BorderStroke(0.5.dp, glassBorderColor())
+        },
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

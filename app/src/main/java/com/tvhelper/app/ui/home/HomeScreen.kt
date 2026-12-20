@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +71,10 @@ import com.tvhelper.app.ui.common.PillButton
 import com.tvhelper.app.ui.common.SectionTitle
 import com.tvhelper.app.ui.common.StatusDot
 import com.tvhelper.app.ui.common.TvCard
+import com.tvhelper.app.ui.common.glassBorderColor
+import com.tvhelper.app.ui.common.glassSurfaceColor
+import com.tvhelper.app.ui.common.pageBackground
+import com.tvhelper.app.ui.theme.LocalSkin
 import com.tvhelper.app.ui.theme.TvColors
 import com.tvhelper.app.vm.TvViewModel
 
@@ -101,7 +106,7 @@ fun HomeScreen(vm: TvViewModel, onGoConnect: () -> Unit, onGoInstall: () -> Unit
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(pageBackground()),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -372,6 +377,11 @@ private fun DeviceStatusCard(
         }
     }
     val shape = RoundedCornerShape(20.dp)
+    // 玻璃风格：渐变半透明化 + 细亮描边，透出背景光斑；经典模式保持实色（HIG 对比度不变）
+    val glass = LocalSkin.current != com.tvhelper.app.data.SettingsStore.Skin.CLASSIC
+    val heroAlpha = if (glass) 0.82f else 1f
+    val unconnectedTop =
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (glass) 0.55f else 1f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -383,18 +393,25 @@ private fun DeviceStatusCard(
                     // 保留「蓝→青」方向语义但不牺牲可读性。
                     Brush.linearGradient(
                         listOf(
-                            Color(0xFF1257A8),
-                            Color(0xFF0A6B8A),
+                            Color(0xFF1257A8).copy(alpha = heroAlpha),
+                            Color(0xFF0A6B8A).copy(alpha = heroAlpha),
                         )
                     )
                 } else {
                     Brush.linearGradient(
                         listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
+                            unconnectedTop,
                             MaterialTheme.colorScheme.surface,
                         )
                     )
                 }
+            )
+            .then(
+                if (glass) Modifier.border(
+                    if (LocalSkin.current == com.tvhelper.app.data.SettingsStore.Skin.LIQUID_GLASS) 1.dp else 0.5.dp,
+                    glassBorderColor(),
+                    shape,
+                ) else Modifier
             )
             .padding(18.dp),
     ) {
@@ -681,8 +698,11 @@ private fun PinnedGrid(
                                 onLongClick = { onLongPress(app) },
                             ),
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
+                        color = glassSurfaceColor() ?: MaterialTheme.colorScheme.surface,
+                        tonalElevation = if (glassSurfaceColor() == null) 1.dp else 0.dp,
+                        border = glassSurfaceColor()?.let {
+                            BorderStroke(0.5.dp, glassBorderColor())
+                        },
                     ) {
                         Column(
                             Modifier
@@ -776,8 +796,11 @@ private fun AppRow(
                 onLongClick = onLongPress,
             ),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        color = glassSurfaceColor() ?: MaterialTheme.colorScheme.surface,
+        tonalElevation = if (glassSurfaceColor() == null) 1.dp else 0.dp,
+        border = glassSurfaceColor()?.let {
+            BorderStroke(0.5.dp, glassBorderColor())
+        },
     ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

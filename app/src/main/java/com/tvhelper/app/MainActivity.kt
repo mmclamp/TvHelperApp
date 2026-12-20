@@ -10,7 +10,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,12 +29,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -76,7 +88,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -152,20 +166,14 @@ private fun AppRoot() {
     }
 
     TvHelperTheme(darkTheme = darkTheme, accent = accent, skin = skin) {
-        // 玻璃风格：底层先铺背景光斑，Scaffold 透明化，半透明卡片/导航栏才能透出景深。
-        // 注意：Scaffold 透明后 contentColorFor(Transparent) 解析不出前景色，
-        // 文字会回退成继承的黑色（深色模式下看不见），必须显式提供 onBackground。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+        // 玻璃风格：背景色 + TvBackdrop 光斑都在 AppContent 的捕获层内绘制——
+        // 毛玻璃胶囊重绘的是捕获层，底层若画在捕获层外，胶囊里就会缺一层底色，
+        // 表现为「一块颜色对不上的色斑」。Scaffold 透明后 contentColorFor(Transparent)
+        // 解析不出前景色，文字会回退成继承的黑色，必须显式提供 onBackground。
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground
         ) {
-            TvBackdrop()
-            CompositionLocalProvider(
-                LocalContentColor provides MaterialTheme.colorScheme.onBackground
-            ) {
-                AppContent(vm, glassSkin = skin != SettingsStore.Skin.CLASSIC)
-            }
+            AppContent(vm, glassSkin = skin != SettingsStore.Skin.CLASSIC)
         }
     }
     PairingDialog(vm)
@@ -195,16 +203,33 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
                 .fillMaxSize()
                 .padding(inner)
         ) {
-            when (tab) {
-                Tab.HOME -> HomeScreen(
-                    vm = vm,
-                    onGoConnect = { tab = Tab.CONNECT },
-                    onGoInstall = { tab = Tab.INSTALL },
-                )
-                Tab.REMOTE -> RemoteScreen(vm = vm, onGoConnect = { tab = Tab.CONNECT })
-                Tab.INSTALL -> InstallScreen(vm = vm)
-                Tab.CONNECT -> ConnectScreen(vm = vm)
-                Tab.SETTINGS -> SettingsScreen(vm = vm)
+            // 页面切换动效：按 tab 顺序方向滑入滑出 + 淡入淡出，spring 驱动（Q 弹手感）
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    val slideSpec = spring<IntOffset>(dampingRatio = 0.85f, stiffness = 380f)
+                    (
+                        slideInHorizontally(slideSpec) { full -> (full / 4 * if (forward) 1 else -1) } +
+                            fadeIn(tween(200))
+                        ) togetherWith (
+                        slideOutHorizontally(slideSpec) { full -> (-full / 4 * if (forward) 1 else -1) } +
+                            fadeOut(tween(140))
+                        )
+                },
+                label = "pageSwitch",
+            ) { t ->
+                when (t) {
+                    Tab.HOME -> HomeScreen(
+                        vm = vm,
+                        onGoConnect = { tab = Tab.CONNECT },
+                        onGoInstall = { tab = Tab.INSTALL },
+                    )
+                    Tab.REMOTE -> RemoteScreen(vm = vm, onGoConnect = { tab = Tab.CONNECT })
+                    Tab.INSTALL -> InstallScreen(vm = vm)
+                    Tab.CONNECT -> ConnectScreen(vm = vm)
+                    Tab.SETTINGS -> SettingsScreen(vm = vm)
+                }
             }
         }
     }
@@ -242,6 +267,14 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
                     drawLayer(backdropLayer)
                 }
         ) {
+            // 背景色与光斑必须在捕获层内：胶囊毛玻璃重绘的正是这一层，
+            // 这样胶囊透出的颜色才与周围环境一致
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            )
+            TvBackdrop()
             Scaffold(
                 containerColor = Color.Transparent,
                 bottomBar = {
@@ -285,6 +318,19 @@ private fun GlassBottomBar(
     val blurPx = with(LocalDensity.current) { 14.dp.toPx() }
     var origin by remember { mutableStateOf(Offset.Zero) }
 
+    // 滑动高亮：等宽格子 + spring 回弹位移（Q 弹切换动效）
+    val barTabs = Tab.entries.filter { it.showInBar }
+    val selIndex = barTabs.indexOf(current).coerceAtLeast(0)
+    var rowWidthPx by remember { mutableStateOf(0f) }
+    val density = LocalDensity.current
+    val itemW = if (barTabs.isEmpty()) 0f else rowWidthPx / barTabs.size
+    val insetPx = with(density) { 5.dp.toPx() }
+    val slidePx by animateFloatAsState(
+        targetValue = selIndex * itemW,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 340f),
+        label = "navSlide",
+    )
+
     Box(
         modifier
             .fillMaxWidth()
@@ -324,46 +370,68 @@ private fun GlassBottomBar(
                             .copy(alpha = if (hasBlur) 0.40f else 0.72f)
                     )
             )
-            // 3. 导航项
+            // 3. 滑动高亮胶囊：跟随选中项 spring 平移（带回弹过冲）
+            if (rowWidthPx > 0f && barTabs.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset { IntOffset((slidePx + insetPx).roundToInt(), 0) }
+                        .width(with(density) { (itemW - insetPx * 2).toDp() })
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            MaterialTheme.colorScheme.primary
+                                .copy(alpha = if (dark) 0.24f else 0.15f)
+                        )
+                )
+            }
+            // 4. 导航项：等宽格子，图标选中时 spring 缩放回弹
             Row(
                 Modifier
                     .matchParentSize()
-                    .padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .onGloballyPositioned { rowWidthPx = it.size.width.toFloat() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tab.entries.filter { it.showInBar }.forEach { t ->
+                barTabs.forEach { t ->
                     val selected = t == current
-                    val pillBg by animateColorAsState(
-                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        else Color.Transparent,
-                        label = "navPill",
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.88f,
+                        animationSpec = spring(dampingRatio = 0.45f, stiffness = 550f),
+                        label = "navIconScale",
                     )
-                    Row(
+                    Box(
                         Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(pillBg)
-                            .clickable { onSelect(t) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { onSelect(t) },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            t.icon,
-                            contentDescription = t.label,
-                            tint = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Text(
-                            t.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                t.icon,
+                                contentDescription = t.label,
+                                tint = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
+                            )
+                            Text(
+                                t.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
