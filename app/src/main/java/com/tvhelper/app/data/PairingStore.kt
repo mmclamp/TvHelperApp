@@ -70,8 +70,29 @@ class PairingStore(context: Context) {
         prefs.edit().remove("$PREFIX_HOST$host").apply()
     }
 
+    /**
+     * 取签名流水号（对齐原版 TvAuthData.serial_num，用于 phoneAppInstallV2 签名防重放）。
+     * 原版每次签名 serial_num+1 并持久化；电视端按「大于上次值」校验。
+     */
+    fun serialNum(tvId: String): Int = prefs.getInt("$PREFIX_SERIAL$tvId", 0)
+
+    /** 流水号 +1 并持久化，返回递增后的值 */
+    @Synchronized
+    fun nextSerialNum(tvId: String): Int {
+        val next = serialNum(tvId) + 1
+        prefs.edit().putInt("$PREFIX_SERIAL$tvId", next).apply()
+        return next
+    }
+
+    /** 配对时把流水号重置为电视端基准（原版 a3.d.h 的 &serial_num=1） */
+    @Synchronized
+    fun setSerialNum(tvId: String, value: Int) {
+        prefs.edit().putInt("$PREFIX_SERIAL$tvId", value).apply()
+    }
+
     companion object {
         private const val KEY_KEYPAIR = "local_keypair"
         private const val PREFIX_HOST = "pairing_"
+        private const val PREFIX_SERIAL = "serial_"
     }
 }

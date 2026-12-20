@@ -247,7 +247,7 @@ class UdtClient(
                     Log.w(TAG, "[$tag] 解码失败 len=ctrl:${lengths.first}/data:${lengths.second}/tail:${lengths.third} head=${Bytes.toHex(buf.copyOfRange(0, minOf(48, buf.size)))}")
                     return@getOrElse null
                 } ?: continue
-                Log.i(TAG, "← [$tag] rid=${msg.requestId} action=${msg.ctrl.optJSONObject("control")?.optString("type")} method=${msg.methodName} status=${msg.status} dataLen=${msg.data.size} dataCh=${msg.dataChannel} dataHead=${if (msg.data.isEmpty()) "-" else Bytes.toHex(msg.data.copyOfRange(0, minOf(32, msg.data.size)))}")
+                Log.i(TAG, "← [$tag] rid=${msg.requestId} action=${msg.ctrl.optJSONObject("control")?.optString("type")} method=${msg.methodName} status=${msg.status} err=${msg.errorMsg} result=${msg.result} dataLen=${msg.data.size} dataCh=${msg.dataChannel} dataHead=${if (msg.data.isEmpty()) "-" else Bytes.toHex(msg.data.copyOfRange(0, minOf(32, msg.data.size)))}")
                 dispatch(msg)
             }
         } catch (_: Throwable) {

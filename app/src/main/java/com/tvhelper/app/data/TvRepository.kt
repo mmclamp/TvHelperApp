@@ -11,6 +11,7 @@ import com.tvhelper.app.net.DiscoveredDevice
 import com.tvhelper.app.net.IpProbe
 import com.tvhelper.app.net.MdnsDiscovery
 import com.tvhelper.app.net.NetUtils
+import com.tvhelper.app.net.PhoneAppInstallClient
 import com.tvhelper.app.net.PowerOn
 import com.tvhelper.app.net.RcClient
 import com.tvhelper.app.net.RcEvent
@@ -99,6 +100,8 @@ class TvRepository(
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val phoneAppInstall = PhoneAppInstallClient(pairingStore)
 
     private var rc: RcClient? = null
     private var udt: UdtClient? = null
@@ -726,6 +729,9 @@ class TvRepository(
                         cbcIv = result.cbcIv,
                     ),
                 )
+                // 对齐原版：配对时 TvAuthData.serial_num=1（a3.d.h 的 &serial_num=1）。
+                // V2 安装签名 serial = c()+1 = 2；电视端基准为 1，要求后续签名 >1。
+                pairingStore.setSerialNum(result.tvId, 1)
                 pendingAuth = null
                 _pairing.value = PairingState(PairingPhase.PAIRED, host, knownPaired = true)
                 notice("配对成功，正在启用加密通道…")
@@ -1411,7 +1417,47 @@ class TvRepository(
             return@withContext false
         }
 
-        // 2) 起 HTTP 服务
+        val host = _connection.value.device?.host ?: _pairing.value.host
+        val pairing = host?.let { pairingStore.pairingFor(it) }
+
+        // 2) 首选：小米原版 phoneAppInstallV2（手机主动 multipart 上传到电视 :9095）。
+        //    新固件未实现 UDT installUrlApp（反射失败），必须走这条 HTTP 路径。
+        if (host != null && pairing != null) {
+            _install.value = InstallState.Pushing(name, "http://$host:9095/phoneAppInstallV2", 0L, local.length())
+            Log.i(TAG, "installApk via V2: host=$host tvId=${pairing.tvId} size=${local.length()}")
+            when (val r = phoneAppInstall.upload(
+                host = host,
+                deviceId = pairing.deviceId,
+                tvId = pairing.tvId,
+                authPubKey = pairing.tvAuthPublicKey,
+                apk = local,
+                displayName = name,
+                onProgress = { sent, total ->
+                    val cur = _install.value
+                    if (cur is InstallState.Pushing) {
+                        _install.value = if (sent >= total) {
+                            InstallState.AwaitingConfirm(cur.fileName, sent, total)
+                        } else {
+                            cur.copy(bytesServed = sent)
+                        }
+                    }
+                },
+            )) {
+                is PhoneAppInstallClient.Result.Success -> {
+                    _install.value = InstallState.Done(name, "已上传，请在电视上确认安装")
+                    notice("已推送安装：$name")
+                    return@withContext true
+                }
+                is PhoneAppInstallClient.Result.Failure -> {
+                    Log.w(TAG, "V2 上传失败，尝试 UDT 兜底：${r.reason}")
+                    // 落到下方 UDT 兜底
+                }
+            }
+        } else {
+            Log.w(TAG, "V2 需要配对信息：host=$host pairing=${pairing != null}，走 UDT 兜底")
+        }
+
+        // 3) 兜底：旧路径——手机起 HTTP 服务，电视通过 UDT installUrlApp 拉取
         val boundPort = try {
             apkServer.clear()
             apkServer.start()
@@ -1421,10 +1467,10 @@ class TvRepository(
         }
         val path = apkServer.register("/apk/${apkServer.encodePath(local.name)}", local)
         val url = "http://$localIp:$boundPort$path"
+        Log.i(TAG, "installApk via UDT: url=$url size=${local.length()}")
 
         _install.value = InstallState.Pushing(name, url, 0L, local.length())
 
-        // 3) 监听下载进度
         val progressJob = scope.launch {
             apkServer.bytesServed.collect { served ->
                 val cur = _install.value
@@ -1439,7 +1485,6 @@ class TvRepository(
             }
         }
 
-        // 4) 让电视拉取安装
         return@withContext try {
             val msg = a.installUrlApp(url, 180_000L)
             val status = msg.status ?: -1
@@ -1453,7 +1498,9 @@ class TvRepository(
                 notice("已推送安装：$name")
                 true
             } else {
-                val err = msg.errorMsg ?: "status=$status"
+                val err = msg.errorMsg
+                    ?: msg.result?.toString()?.takeIf { it.isNotBlank() }
+                    ?: "status=$status"
                 _install.value = InstallState.Failed(name, "电视拒绝安装：$err")
                 notice("安装被拒绝：$err", true)
                 false
@@ -1470,7 +1517,6 @@ class TvRepository(
             state is InstallState.Done
         } finally {
             progressJob.cancel()
-            // 安装确认后延迟关闭服务，避免电视还没拉完
             scope.launch {
                 delay(20_000)
                 if (apkServer.isRunning) apkServer.clear()
