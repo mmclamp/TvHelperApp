@@ -16,12 +16,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -46,13 +51,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
@@ -154,7 +172,8 @@ private fun AppRoot() {
 }
 
 @Composable
-private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {    val context = LocalContext.current
+private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
+    val context = LocalContext.current
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
 
@@ -170,25 +189,7 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {    val context = L
         vm.consumeMessage()
     }
 
-    Scaffold(
-        containerColor = if (glassSkin) Color.Transparent else MaterialTheme.colorScheme.background,
-        bottomBar = {
-            if (glassSkin) {
-                GlassBottomBar(current = tab, onSelect = { tab = it })
-            } else {
-                NavigationBar {
-                    Tab.entries.filter { it.showInBar }.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = t.label) },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-            }
-        }
-    ) { inner ->
+    val tabs: @Composable (PaddingValues) -> Unit = { inner ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -207,69 +208,163 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {    val context = L
             }
         }
     }
+
+    if (!glassSkin) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar {
+                    Tab.entries.filter { it.showInBar }.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        ) { inner -> tabs(inner) }
+        return
+    }
+
+    // 玻璃模式：真实毛玻璃管线（对齐 miuix LayerBackdrop 的实现机制）——
+    // 1) 根捕获层把导航栏以外的内容记录进 GraphicsLayer；
+    // 2) 胶囊内平移重绘捕获层 + BlurEffect 模糊 + 主题色 scrim；
+    // 3) 导航栏放在捕获层之外，避免自采样反馈（bar 的像素不会进入自己的背景）。
+    val backdropLayer = rememberGraphicsLayer()
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    backdropLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdropLayer)
+                }
+        ) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    // 占位：与 GlassBottomBar 同高（56dp 胶囊 + 8dp 底距 + 导航栏安全区）
+                    Spacer(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .height(64.dp)
+                    )
+                }
+            ) { inner -> tabs(inner) }
+        }
+        GlassBottomBar(
+            current = tab,
+            onSelect = { tab = it },
+            backdrop = backdropLayer,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
 }
 
 /**
- * 玻璃风格的悬浮胶囊底部导航：左右留边、与屏幕底部分离、半透明长条 +
- * 细亮描边，选中项为胶囊高亮（icon+label 一体），对齐主流玻璃应用的导航形态。
- * 经典模式仍用 Material3 通栏 NavigationBar。
+ * 玻璃风格的悬浮胶囊底部导航（真实毛玻璃版）。
+ *
+ * 配方对齐逆向结论（LSPosed FloatingBottomBar / miuix LayerBackdrop）：
+ * - 悬浮布局：start/end 28dp、bottom 8dp + 导航栏安全区，胶囊高 56dp；
+ * - 背景 = 捕获层平移重绘（RenderEffect BlurEffect 模糊）+ scrim（模糊开启 0.4 alpha）；
+ * - API < 31 无 RenderEffect：跳过模糊层，scrim 加深到 0.72 保证可读（自动降级）；
+ * - 细亮描边 + 选中项胶囊高亮；经典模式仍用 Material3 通栏 NavigationBar。
  */
 @Composable
-private fun GlassBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+private fun GlassBottomBar(
+    current: Tab,
+    onSelect: (Tab) -> Unit,
+    backdrop: GraphicsLayer,
+    modifier: Modifier = Modifier,
+) {
     val dark = LocalTvDarkTheme.current
+    val hasBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val blurPx = with(LocalDensity.current) { 14.dp.toPx() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 28.dp, end = 28.dp, bottom = 8.dp)
+            .onGloballyPositioned { origin = it.positionInRoot() }
     ) {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(56.dp)
                 .clip(RoundedCornerShape(50))
-                .background((if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.72f))
                 .border(
                     0.5.dp,
                     if (dark) Color.White.copy(alpha = 0.14f)
                     else Color(0xFF1F2937).copy(alpha = 0.12f),
                     RoundedCornerShape(50),
                 )
-                .padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Tab.entries.filter { it.showInBar }.forEach { t ->
-                val selected = t == current
-                val pillBg by animateColorAsState(
-                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                    else Color.Transparent,
-                    label = "navPill",
-                )
-                Row(
+            // 1. 毛玻璃层：把捕获层按 -origin 平移，让「胶囊背后的世界」落进胶囊
+            if (hasBlur) {
+                Box(
                     Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(pillBg)
-                        .clickable { onSelect(t) }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        t.icon,
-                        contentDescription = t.label,
-                        tint = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                        .matchParentSize()
+                        .graphicsLayer { renderEffect = BlurEffect(blurPx, blurPx) }
+                        .drawBehind {
+                            translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+                        }
+                )
+            }
+            // 2. scrim：主题色薄纱，模糊开启时 0.4（参考实现同款），无模糊加深兜底
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        (if (dark) Color(0xFF141820) else Color.White)
+                            .copy(alpha = if (hasBlur) 0.40f else 0.72f)
                     )
-                    Text(
-                        t.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
+            )
+            // 3. 导航项
+            Row(
+                Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tab.entries.filter { it.showInBar }.forEach { t ->
+                    val selected = t == current
+                    val pillBg by animateColorAsState(
+                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                        else Color.Transparent,
+                        label = "navPill",
                     )
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(pillBg)
+                            .clickable { onSelect(t) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            t.icon,
+                            contentDescription = t.label,
+                            tint = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            t.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
