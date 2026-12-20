@@ -27,6 +27,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_AUTO_CONNECT = booleanPreferencesKey("auto_connect")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT = stringPreferencesKey("accent_color")
+        private val KEY_SKIN = stringPreferencesKey("skin")
     }
 
     /** 主题模式 */
@@ -44,6 +45,18 @@ class SettingsStore(private val context: Context) {
         AMBER("琥珀", 0xFF8A5A00, 0xFFFFB300),
         RED("红", 0xFFC0322F, 0xFFE5484D),
         PURPLE("紫", 0xFF6C47C8, 0xFF9B7FE8),
+    }
+
+    /**
+     * 外观风格（叠加在深浅色之上的质感层）：
+     * - CLASSIC：经典实色 Material3
+     * - MIUIX：澎湃 M3 玻璃（半透明容器 + 细亮描边 + 大圆角）
+     * - LIQUID_GLASS：iOS 液态玻璃模拟（更高通透度 + 斜向高光，参考 LSPosed Manager 思路）
+     */
+    enum class Skin(val label: String) {
+        CLASSIC("经典"),
+        MIUIX("澎湃玻璃"),
+        LIQUID_GLASS("液态玻璃"),
     }
 
     /** 主题模式（默认跟随系统） */
@@ -66,6 +79,17 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAccentColor(color: AccentColor) {
         context.dataStore.edit { it[KEY_ACCENT] = color.name }
+    }
+
+    /** 外观风格（默认经典） */
+    val skin: Flow<Skin> = context.dataStore.data.map { prefs ->
+        runCatching {
+            Skin.valueOf(prefs[KEY_SKIN] ?: Skin.CLASSIC.name)
+        }.getOrDefault(Skin.CLASSIC)
+    }
+
+    suspend fun setSkin(skin: Skin) {
+        context.dataStore.edit { it[KEY_SKIN] = skin.name }
     }
 
     /** 自动连接上次连接过的电视（默认开） */

@@ -235,6 +235,13 @@ class TvViewModel(
         viewModelScope.launch { repo.setAccentColor(color) }
     }
 
+    val skin: StateFlow<SettingsStore.Skin> =
+        repo.skin.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsStore.Skin.CLASSIC)
+
+    fun setSkin(skin: SettingsStore.Skin) {
+        viewModelScope.launch { repo.setSkin(skin) }
+    }
+
     fun forgetDevice(device: com.tvhelper.app.data.TvDevice) {
         repo.forgetDevice(device.id)
     }

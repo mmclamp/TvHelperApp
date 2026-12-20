@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -53,6 +55,7 @@ import com.tvhelper.app.ui.home.HomeScreen
 import com.tvhelper.app.ui.install.InstallScreen
 import com.tvhelper.app.ui.remote.RemoteScreen
 import com.tvhelper.app.ui.settings.SettingsScreen
+import com.tvhelper.app.ui.theme.TvBackdrop
 import com.tvhelper.app.ui.theme.TvHelperTheme
 import com.tvhelper.app.vm.TvViewModel
 
@@ -95,9 +98,10 @@ private fun AppRoot() {
         factory = TvViewModel.factory(app.container.repository, context)
     )
 
-    // 深浅色：设置项 > 跟随系统；强调色：设置项，注入主题主色
+    // 深浅色：设置项 > 跟随系统；强调色：设置项，注入主题主色；风格：经典/玻璃质感层
     val themeMode by vm.themeMode.collectAsState()
     val accent by vm.accentColor.collectAsState()
+    val skin by vm.skin.collectAsState()
     val darkTheme = when (themeMode) {
         SettingsStore.ThemeMode.SYSTEM -> isSystemInDarkTheme()
         SettingsStore.ThemeMode.LIGHT -> false
@@ -114,14 +118,22 @@ private fun AppRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    TvHelperTheme(darkTheme = darkTheme, accent = accent) {
-        AppContent(vm)
+    TvHelperTheme(darkTheme = darkTheme, accent = accent, skin = skin) {
+        // 玻璃风格：底层先铺背景光斑，Scaffold 透明化，半透明卡片/导航栏才能透出景深
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            TvBackdrop()
+            AppContent(vm, glassSkin = skin != SettingsStore.Skin.CLASSIC)
+        }
     }
     PairingDialog(vm)
 }
 
 @Composable
-private fun AppContent(vm: TvViewModel) {
+private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
     val context = LocalContext.current
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
@@ -139,6 +151,7 @@ private fun AppContent(vm: TvViewModel) {
     }
 
     Scaffold(
+        containerColor = if (glassSkin) Color.Transparent else MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar {
                 Tab.entries.filter { it.showInBar }.forEach { t ->

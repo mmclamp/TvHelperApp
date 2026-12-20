@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -42,24 +43,86 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.tvhelper.app.data.SettingsStore
+import com.tvhelper.app.ui.theme.LocalSkin
+import com.tvhelper.app.ui.theme.LocalTvDarkTheme
 import com.tvhelper.app.ui.theme.TvColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 统一卡片容器 */
+/** 统一卡片容器：经典 = Material Surface；玻璃风格 = 半透明 + 高光 + 描边 */
 @Composable
 fun TvCard(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable () -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+    when (LocalSkin.current) {
+        SettingsStore.Skin.CLASSIC -> Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+        ) {
+            Box(Modifier.padding(contentPadding)) { content() }
+        }
+        else -> GlassCardContainer(
+            modifier = modifier,
+            contentPadding = contentPadding,
+            content = content,
+        )
+    }
+}
+
+/**
+ * 玻璃卡片容器（澎湃玻璃 / 液态玻璃共用，参数按风格区分）。
+ *
+ * 结构：clip(圆角) → 半透明底色 → 斜向高光渐变 → 细亮描边 → 内容。
+ * 刻意不在这里挂 graphicsLayer.renderEffect：Compose 的 RenderEffect 作用于
+ * 本层全部绘制内容，会把文字一起模糊；背景景深由 TvBackdrop 承担。
+ */
+@Composable
+private fun GlassCardContainer(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues,
+    content: @Composable () -> Unit,
+) {
+    val skin = LocalSkin.current
+    val dark = LocalTvDarkTheme.current
+    val liquid = skin == SettingsStore.Skin.LIQUID_GLASS
+
+    val shape = RoundedCornerShape(if (liquid) 28.dp else 24.dp)
+    // 底色：白玻璃 / 暗玻璃，液态玻璃更通透
+    val base = when {
+        liquid && dark -> Color(0xFF23262C).copy(alpha = 0.40f)
+        liquid -> Color.White.copy(alpha = 0.44f)
+        dark -> Color(0xFF2C3038).copy(alpha = 0.68f)
+        else -> Color.White.copy(alpha = 0.76f)
+    }
+    // 斜向高光：模拟玻璃反光；液态玻璃更亮
+    val highlightAlpha = if (liquid) (if (dark) 0.18f else 0.30f) else (if (dark) 0.10f else 0.16f)
+    val highlight = Brush.linearGradient(
+        0f to Color.White.copy(alpha = highlightAlpha),
+        0.55f to Color.White.copy(alpha = highlightAlpha * 0.25f),
+        1f to Color.Transparent,
+    )
+    // 细亮描边：浅色下白边增强「玻璃厚度」，深色下更细更淡防糊
+    val borderColor = if (dark) Color.White.copy(alpha = if (liquid) 0.22f else 0.14f)
+    else Color.White.copy(alpha = if (liquid) 0.65f else 0.55f)
+    val borderWidth = if (liquid) 1.dp else 0.5.dp
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(base, shape)
+            .background(highlight, shape)
+            .border(borderWidth, borderColor, shape)
+            .padding(contentPadding)
     ) {
-        Box(Modifier.padding(contentPadding)) { content() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+        }
     }
 }
 

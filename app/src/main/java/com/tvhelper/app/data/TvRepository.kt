@@ -204,6 +204,10 @@ class TvRepository(
 
     val accentColor: Flow<SettingsStore.AccentColor> = settings.accentColor
 
+    val skin: Flow<SettingsStore.Skin> = settings.skin
+
+    suspend fun setSkin(skin: SettingsStore.Skin) = settings.setSkin(skin)
+
     init {
         // 常驻低频探活：电视被实体遥控器开关机、自动休眠时，按钮颜色也能自己跟上。
         // 只在有目标 IP 时发起连接；纯后台观察，不参与任何 UI 禁用或等待逻辑。

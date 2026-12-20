@@ -55,6 +55,7 @@ import com.tvhelper.app.vm.TvViewModel
 fun SettingsScreen(vm: TvViewModel) {
     val themeMode by vm.themeMode.collectAsState()
     val accent by vm.accentColor.collectAsState()
+    val skin by vm.skin.collectAsState()
     val autoConnect by vm.autoConnect.collectAsState()
 
     Column(
@@ -86,6 +87,25 @@ fun SettingsScreen(vm: TvViewModel) {
                 }
                 Text("强调色", style = MaterialTheme.typography.titleSmall)
                 AccentPicker(selected = accent, onSelect = { vm.setAccentColor(it) })
+                Text("外观风格", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsStore.Skin.entries.forEach { s ->
+                        FilterChip(
+                            selected = skin == s,
+                            onClick = { vm.setSkin(s) },
+                            label = { Text(s.label) },
+                        )
+                    }
+                }
+                Text(
+                    when (skin) {
+                        SettingsStore.Skin.CLASSIC -> "经典实色卡片，兼容性最好"
+                        SettingsStore.Skin.MIUIX -> "半透明容器 + 细亮描边 + 大圆角，澎湃 M3 玻璃质感"
+                        SettingsStore.Skin.LIQUID_GLASS -> "更通透 + 斜向高光，模拟 iOS 液态玻璃（参考 LSPosed Manager）"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

@@ -3,7 +3,10 @@ package com.tvhelper.app.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -15,6 +18,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -28,6 +32,9 @@ import com.tvhelper.app.data.SettingsStore
  * App 内切换主题时会出现「其它页面已变、遥控页仍停留旧模式」的失同步。
  */
 val LocalTvDarkTheme = compositionLocalOf { false }
+
+/** 当前生效的外观风格（经典 / 澎湃玻璃 / 液态玻璃），玻璃组件据此切换质感 */
+val LocalSkin = compositionLocalOf { SettingsStore.Skin.CLASSIC }
 
 // 品牌主色：深蓝 + 青（呼应电视屏幕与遥控器）
 private val BrandBlue = Color(0xFF3D7EFF)
@@ -126,19 +133,75 @@ private fun accentScheme(dark: Boolean, accent: SettingsStore.AccentColor) = run
     )
 }
 
+/**
+ * 在品牌配色之上叠加外观风格（质感层）。
+ *
+ * 玻璃风格的核心是「容器半透明」：surface / surfaceContainer* / surfaceVariant
+ * 改为带 alpha 的颜色，配合 [TvBackdrop] 的模糊光斑背景与玻璃卡片的高光描边，
+ * 让卡片透出背后有内容感的底色，形成玻璃观感。
+ *
+ * 注意：Compose 没有 backdrop-filter，玻璃卡片不做「背景实时模糊」；
+ * 模糊只施加在 App 自绘的背景层上（见 TvBackdrop），卡片本身保持半透明分层。
+ */
+private fun skinScheme(base: ColorScheme, dark: Boolean, skin: SettingsStore.Skin): ColorScheme =
+    when (skin) {
+        SettingsStore.Skin.CLASSIC -> base
+        SettingsStore.Skin.MIUIX -> base.copy(
+            background = if (dark) Color(0xFF101318) else Color(0xFFF4F5F7),
+            surface = (if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.74f),
+            surfaceVariant = (if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.60f),
+            surfaceContainerLowest = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.55f),
+            surfaceContainerLow = (if (dark) Color(0xFF272B32) else Color.White).copy(alpha = 0.62f),
+            surfaceContainer = (if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.72f),
+            surfaceContainerHigh = (if (dark) Color(0xFF32363E) else Color.White).copy(alpha = 0.80f),
+            surfaceContainerHighest = (if (dark) Color(0xFF383C44) else Color.White).copy(alpha = 0.86f),
+        )
+        SettingsStore.Skin.LIQUID_GLASS -> base.copy(
+            background = if (dark) Color(0xFF0C1016) else Color(0xFFEDF1F8),
+            surface = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.42f),
+            surfaceVariant = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.36f),
+            surfaceContainerLowest = (if (dark) Color(0xFF1B1E24) else Color.White).copy(alpha = 0.32f),
+            surfaceContainerLow = (if (dark) Color(0xFF1E222A) else Color.White).copy(alpha = 0.38f),
+            surfaceContainer = (if (dark) Color(0xFF23262C) else Color.White).copy(alpha = 0.44f),
+            surfaceContainerHigh = (if (dark) Color(0xFF292D35) else Color.White).copy(alpha = 0.52f),
+            surfaceContainerHighest = (if (dark) Color(0xFF2F333B) else Color.White).copy(alpha = 0.60f),
+        )
+    }
+
+/** 澎湃玻璃/液态玻璃的大圆角体系（经典风格沿用 Material 默认） */
+private fun skinShapes(skin: SettingsStore.Skin): Shapes? = when (skin) {
+    SettingsStore.Skin.CLASSIC -> null
+    SettingsStore.Skin.MIUIX -> Shapes(
+        extraSmall = RoundedCornerShape(12.dp),
+        small = RoundedCornerShape(16.dp),
+        medium = RoundedCornerShape(22.dp),
+        large = RoundedCornerShape(28.dp),
+        extraLarge = RoundedCornerShape(32.dp),
+    )
+    SettingsStore.Skin.LIQUID_GLASS -> Shapes(
+        extraSmall = RoundedCornerShape(14.dp),
+        small = RoundedCornerShape(18.dp),
+        medium = RoundedCornerShape(24.dp),
+        large = RoundedCornerShape(30.dp),
+        extraLarge = RoundedCornerShape(36.dp),
+    )
+}
+
 @Composable
 fun TvHelperTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     accent: SettingsStore.AccentColor = SettingsStore.AccentColor.BLUE,
+    skin: SettingsStore.Skin = SettingsStore.Skin.CLASSIC,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
+    val baseScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> accentScheme(darkTheme, accent)
     }
+    val colorScheme = skinScheme(baseScheme, darkTheme, skin)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -150,7 +213,14 @@ fun TvHelperTheme(
         }
     }
 
-    CompositionLocalProvider(LocalTvDarkTheme provides darkTheme) {
-        MaterialTheme(colorScheme = colorScheme, content = content)
+    CompositionLocalProvider(
+        LocalTvDarkTheme provides darkTheme,
+        LocalSkin provides skin,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = skinShapes(skin) ?: MaterialTheme.shapes,
+            content = content,
+        )
     }
 }
