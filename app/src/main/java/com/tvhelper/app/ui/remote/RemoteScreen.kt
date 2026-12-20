@@ -4,6 +4,8 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,12 +58,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import com.tvhelper.app.data.ConnectionState
 import com.tvhelper.app.data.PowerTapResult
@@ -331,46 +337,89 @@ private fun ModeToggle(
     palette: RemotePalette,
 ) {
     val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
+    val dark = LocalTvDarkTheme.current
+    val density = LocalDensity.current
+    // 滑动高亮：与底部导航同款 spring 回弹位移
+    var rowW by remember { mutableStateOf(0f) }
+    val itemW = if (rowW <= 0f) 0f else rowW / 2
+    val slidePx by animateFloatAsState(
+        targetValue = (if (trackpadMode) 1 else 0) * itemW,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 340f),
+        label = "modeSlide",
+    )
     Surface(
         shape = RoundedCornerShape(50),
         color = palette.keyFill.copy(alpha = if (glass) 0.42f else 0.55f),
         border = if (glass) BorderStroke(0.5.dp, glassBorderColor()) else null,
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ModeChip("按键", selected = !trackpadMode, onClick = onKey, palette = palette)
-            ModeChip("触控板", selected = trackpadMode, onClick = onPad, palette = palette)
+        Box(Modifier.padding(4.dp)) {
+            // 滑动高亮胶囊：背景随选中项 spring 平移，文字固定不动
+            if (rowW > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset { IntOffset(slidePx.roundToInt(), 0) }
+                        .width(with(density) { itemW.toDp() })
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            when {
+                                glass -> MaterialTheme.colorScheme.primary
+                                    .copy(alpha = if (dark) 0.30f else 0.20f)
+                                else -> palette.okFill
+                            }
+                        )
+                        .then(
+                            if (glass) Modifier.border(
+                                0.5.dp, glassBorderColor(), RoundedCornerShape(50)
+                            ) else Modifier
+                        )
+                )
+            }
+            Row(
+                Modifier
+                    .onGloballyPositioned { rowW = it.size.width.toFloat() }
+                    .fillMaxHeight(),
+                horizontalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                ModeChip(
+                    "按键",
+                    selected = !trackpadMode,
+                    onClick = onKey,
+                    palette = palette,
+                    glass = glass,
+                    modifier = Modifier.weight(1f),
+                )
+                ModeChip(
+                    "触控板",
+                    selected = trackpadMode,
+                    onClick = onPad,
+                    palette = palette,
+                    glass = glass,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ModeChip(text: String, selected: Boolean, onClick: () -> Unit, palette: RemotePalette) {
-    // 玻璃风格联动：选中态用强调色半透明胶囊 + 细亮描边，与底部导航高亮同语言；
-    // 经典模式保持原中性配色
-    val glass = LocalSkin.current != SettingsStore.Skin.CLASSIC
-    val dark = LocalTvDarkTheme.current
-    val bg = when {
-        selected && glass -> MaterialTheme.colorScheme.primary
-            .copy(alpha = if (dark) 0.30f else 0.20f)
-        selected -> palette.okFill
-        else -> Color.Transparent
-    }
+private fun ModeChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    palette: RemotePalette,
+    glass: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // 选中底色由 ModeToggle 的滑动高亮承担，chip 本身只管文字与点击区
     val fg = when {
         selected && glass -> MaterialTheme.colorScheme.primary
         selected -> palette.okGlyph
         else -> palette.label
     }
     Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .then(
-                if (selected && glass) Modifier.border(0.5.dp, glassBorderColor(), RoundedCornerShape(50))
-                else Modifier
-            )
+        modifier
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

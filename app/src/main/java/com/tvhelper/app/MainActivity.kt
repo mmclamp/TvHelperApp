@@ -235,26 +235,8 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
         }
     }
 
-    if (!glassSkin) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                NavigationBar {
-                    Tab.entries.filter { it.showInBar }.forEach { t ->
-                        NavigationBarItem(
-                            selected = tab == t,
-                            onClick = { tab = t },
-                            icon = { Icon(t.icon, contentDescription = t.label) },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-            }
-        ) { inner -> tabs(inner) }
-        return
-    }
-
-    // 玻璃模式：真实毛玻璃管线（对齐 miuix LayerBackdrop 的实现机制）——
+    // 底部导航统一走胶囊条（经典风格只是样式不同），弹簧切换动效两种风格都有。
+    // 玻璃模式额外启用真实毛玻璃管线：
     // 1) 根捕获层把导航栏以外的内容记录进 GraphicsLayer；
     // 2) 胶囊内平移重绘捕获层 + BlurEffect 模糊 + 主题色 scrim；
     // 3) 导航栏放在捕获层之外，避免自采样反馈（bar 的像素不会进入自己的背景）。
@@ -293,29 +275,30 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
             current = tab,
             onSelect = { tab = it },
             backdrop = backdropLayer,
+            classic = !glassSkin,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
 /**
- * 玻璃风格的悬浮胶囊底部导航（真实毛玻璃版）。
+ * 悬浮胶囊底部导航（弹簧滑动动效两种风格共用）。
  *
- * 配方对齐逆向结论（LSPosed FloatingBottomBar / miuix LayerBackdrop）：
- * - 悬浮布局：start/end 28dp、bottom 8dp + 导航栏安全区，胶囊高 56dp；
- * - 背景 = 捕获层平移重绘（RenderEffect BlurEffect 模糊）+ scrim（模糊开启 0.4 alpha）；
- * - API < 31 无 RenderEffect：跳过模糊层，scrim 加深到 0.72 保证可读（自动降级）；
- * - 细亮描边 + 选中项胶囊高亮；经典模式仍用 Material3 通栏 NavigationBar。
+ * 玻璃模式：真实毛玻璃——捕获层平移重绘（RenderEffect BlurEffect 模糊）+ scrim
+ * （模糊开启 0.4 alpha，参考实现同款）；API < 31 无 RenderEffect：跳过模糊层、
+ * scrim 加深到 0.72 自动降级。经典模式：不透明 surface 底色 + outline 描边，
+ * 不做重绘模糊。
  */
 @Composable
 private fun GlassBottomBar(
     current: Tab,
     onSelect: (Tab) -> Unit,
     backdrop: GraphicsLayer,
+    classic: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalTvDarkTheme.current
-    val hasBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val hasBlur = !classic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurPx = with(LocalDensity.current) { 14.dp.toPx() }
     var origin by remember { mutableStateOf(Offset.Zero) }
 
@@ -346,31 +329,37 @@ private fun GlassBottomBar(
                 .clip(RoundedCornerShape(50))
                 .border(
                     0.5.dp,
-                    if (dark) Color.White.copy(alpha = 0.14f)
+                    if (classic) MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
+                    else if (dark) Color.White.copy(alpha = 0.14f)
                     else Color(0xFF1F2937).copy(alpha = 0.12f),
                     RoundedCornerShape(50),
                 )
         ) {
-            // 1. 毛玻璃层：把捕获层按 -origin 平移，让「胶囊背后的世界」落进胶囊
-            if (hasBlur) {
+            if (classic) {
+                // 经典模式：不透明 surface 底，不做重绘模糊
+                Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface))
+            } else {
+                // 1. 毛玻璃层：把捕获层按 -origin 平移，让「胶囊背后的世界」落进胶囊
+                if (hasBlur) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .graphicsLayer { renderEffect = BlurEffect(blurPx, blurPx) }
+                            .drawBehind {
+                                translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+                            }
+                    )
+                }
+                // 2. scrim：主题色薄纱，模糊开启时 0.4（参考实现同款），无模糊加深兜底
                 Box(
                     Modifier
                         .matchParentSize()
-                        .graphicsLayer { renderEffect = BlurEffect(blurPx, blurPx) }
-                        .drawBehind {
-                            translate(-origin.x, -origin.y) { drawLayer(backdrop) }
-                        }
+                        .background(
+                            (if (dark) Color(0xFF141820) else Color.White)
+                                .copy(alpha = if (hasBlur) 0.40f else 0.72f)
+                        )
                 )
             }
-            // 2. scrim：主题色薄纱，模糊开启时 0.4（参考实现同款），无模糊加深兜底
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        (if (dark) Color(0xFF141820) else Color.White)
-                            .copy(alpha = if (hasBlur) 0.40f else 0.72f)
-                    )
-            )
             // 3. 滑动高亮胶囊：跟随选中项 spring 平移（带回弹过冲）
             if (rowWidthPx > 0f && barTabs.isNotEmpty()) {
                 Box(
