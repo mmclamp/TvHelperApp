@@ -10,11 +10,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -41,12 +49,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -57,6 +69,7 @@ import com.tvhelper.app.ui.home.HomeScreen
 import com.tvhelper.app.ui.install.InstallScreen
 import com.tvhelper.app.ui.remote.RemoteScreen
 import com.tvhelper.app.ui.settings.SettingsScreen
+import com.tvhelper.app.ui.theme.LocalTvDarkTheme
 import com.tvhelper.app.ui.theme.TvBackdrop
 import com.tvhelper.app.ui.theme.TvHelperTheme
 import com.tvhelper.app.vm.TvViewModel
@@ -141,8 +154,7 @@ private fun AppRoot() {
 }
 
 @Composable
-private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
-    val context = LocalContext.current
+private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {    val context = LocalContext.current
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
 
@@ -161,14 +173,18 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
     Scaffold(
         containerColor = if (glassSkin) Color.Transparent else MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar {
-                Tab.entries.filter { it.showInBar }.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label) },
-                    )
+            if (glassSkin) {
+                GlassBottomBar(current = tab, onSelect = { tab = it })
+            } else {
+                NavigationBar {
+                    Tab.entries.filter { it.showInBar }.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label) },
+                        )
+                    }
                 }
             }
         }
@@ -188,6 +204,73 @@ private fun AppContent(vm: TvViewModel, glassSkin: Boolean) {
                 Tab.INSTALL -> InstallScreen(vm = vm)
                 Tab.CONNECT -> ConnectScreen(vm = vm)
                 Tab.SETTINGS -> SettingsScreen(vm = vm)
+            }
+        }
+    }
+}
+
+/**
+ * 玻璃风格的悬浮胶囊底部导航：左右留边、与屏幕底部分离、半透明长条 +
+ * 细亮描边，选中项为胶囊高亮（icon+label 一体），对齐主流玻璃应用的导航形态。
+ * 经典模式仍用 Material3 通栏 NavigationBar。
+ */
+@Composable
+private fun GlassBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+    val dark = LocalTvDarkTheme.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(50))
+                .background((if (dark) Color(0xFF2C3038) else Color.White).copy(alpha = 0.72f))
+                .border(
+                    0.5.dp,
+                    if (dark) Color.White.copy(alpha = 0.14f)
+                    else Color(0xFF1F2937).copy(alpha = 0.12f),
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tab.entries.filter { it.showInBar }.forEach { t ->
+                val selected = t == current
+                val pillBg by animateColorAsState(
+                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    else Color.Transparent,
+                    label = "navPill",
+                )
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(pillBg)
+                        .clickable { onSelect(t) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        t.icon,
+                        contentDescription = t.label,
+                        tint = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        t.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
