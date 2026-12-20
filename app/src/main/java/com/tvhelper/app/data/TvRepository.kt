@@ -1444,8 +1444,11 @@ class TvRepository(
                 },
             )) {
                 is PhoneAppInstallClient.Result.Success -> {
-                    _install.value = InstallState.Done(name, "已上传，请在电视上确认安装")
-                    notice("已推送安装：$name")
+                    // 实测（电视端 logcat + dumpsys 确认）：新固件（>=85）收到 V2 上传后
+                    // 直接静默安装（创建 PackageInstaller session → INSTALL_SUCCEEDED），
+                    // 不弹确认框，也无 ACode 交互。约 15 秒内完成。
+                    _install.value = InstallState.Done(name, "已推送到电视并开始安装（电视端静默安装，无确认弹窗），稍后可在“我的应用”中查看")
+                    notice("已推送到电视：$name")
                     return@withContext true
                 }
                 is PhoneAppInstallClient.Result.Failure -> {
